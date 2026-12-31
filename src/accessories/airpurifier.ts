@@ -1,8 +1,16 @@
 import { Service, PlatformAccessory, CharacteristicValue } from 'homebridge';
 import PanasonicPlatform from '../platform';
 import BaseAccessory from './base';
-import { findCommandByName, isEnum, isReading, normalizeCommandType } from './command-helpers';
-import { PanasonicAccessoryContext, SmartAppDeviceInfo } from '../types';
+import {
+  FanCommand,
+  findCommandByName,
+  isEnum,
+  isReading,
+  normalizeCommandType,
+  resolveFanCommand,
+} from './command-helpers';
+import type SmartAppApi from '../smart-app';
+import { PanasonicAccessoryContext, SmartAppDevice, SmartAppDeviceInfo } from '../types';
 
 // Codes used when the model's CommandList doesn't name the feature. Current
 // Taiwanese purifiers (e.g. the F-P series) describe theirs as 0x01 風量,
@@ -15,6 +23,35 @@ enum LegacyCommandType {
 
 // PM2.5 (µg/m³) upper bounds for Excellent, Good, Fair and Inferior; above is Poor.
 const AIR_QUALITY_LIMITS = [35, 53, 70, 150];
+
+/** Air quality for a PM2.5 reading, from 1 (Excellent) to 5 (Poor). */
+export function airQualityFor(pm25: number): number {
+  const index = AIR_QUALITY_LIMITS.findIndex((limit) => pm25 <= limit);
+  return index < 0 ? AIR_QUALITY_LIMITS.length + 1 : index + 1;
+}
+
+export interface PurifierCommands {
+  fan: FanCommand;
+  nanoe: string;
+  pm25: string;
+}
+
+/** Resolves an air purifier's codes from its model's CommandList, by name. */
+export function resolvePurifierCommands(
+  smartApp: SmartAppApi, device: SmartAppDevice): PurifierCommands {
+  const commands = smartApp.getCommands(device);
+  const fan = findCommandByName(commands, /風量|風速/, isEnum);
+  const nanoe = findCommandByName(commands, /nanoe/i, isEnum);
+  const pm25 = findCommandByName(commands, /PM\s*2\.?5/i,
+    (command) => isReading(command) && !/level/i.test(command.CommandName));
+
+  return {
+    fan: resolveFanCommand(
+      smartApp, device, fan ? [fan.CommandType] : [], LegacyCommandType.FanMode)!,
+    nanoe: normalizeCommandType(nanoe?.CommandType ?? LegacyCommandType.Nanoe),
+    pm25: normalizeCommandType(pm25?.CommandType ?? LegacyCommandType.PM25),
+  };
+}
 
 /**
  * An instance of this class is created for each accessory the platform registers.
@@ -31,16 +68,11 @@ export default class AirPurifierAccessory extends BaseAccessory {
   ) {
     super(platform, accessory);
 
-    // Resolve the model's codes from its CommandList by name.
-    const commands = this.platform.smartApp.getCommands(accessory.context.device);
-    const fan = findCommandByName(commands, /風量|風速/, isEnum);
-    const nanoe = findCommandByName(commands, /nanoe/i, isEnum);
-    const pm25 = findCommandByName(commands, /PM\s*2\.?5/i,
-      (command) => isReading(command) && !/level/i.test(command.CommandName));
-
-    this.useFanCommand(fan ? [fan.CommandType] : [], LegacyCommandType.FanMode);
-    this.nanoeCommandType = normalizeCommandType(nanoe?.CommandType ?? LegacyCommandType.Nanoe);
-    this.pm25CommandType = normalizeCommandType(pm25?.CommandType ?? LegacyCommandType.PM25);
+    const commands = resolvePurifierCommands(this.platform.smartApp, accessory.context.device);
+    this.fanCommandType = commands.fan.commandType;
+    this.fanLevels = commands.fan.levels;
+    this.nanoeCommandType = commands.nanoe;
+    this.pm25CommandType = commands.pm25;
 
     this.services['AirPurifier'] = this.accessory.getService(this.platform.Service.AirPurifier)
       || this.accessory.addService(this.platform.Service.AirPurifier);
@@ -108,7 +140,7 @@ export default class AirPurifierAccessory extends BaseAccessory {
     this.startStatusPolling();
   }
 
-  protected get statusCommandTypes(): string[] {
+  get statusCommandTypes(): string[] {
     return [
       BaseAccessory.PowerCommandType,
       this.fanCommandType,
@@ -155,7 +187,7 @@ export default class AirPurifierAccessory extends BaseAccessory {
       this.services['AirQualitySensor'].updateCharacteristic(
         this.platform.Characteristic.PM2_5Density, Math.max(0, Math.min(1000, pm25)));
       this.services['AirQualitySensor'].updateCharacteristic(
-        this.platform.Characteristic.AirQuality, this.airQualityFor(pm25));
+        this.platform.Characteristic.AirQuality, airQualityFor(pm25));
     }
   }
 
@@ -224,13 +256,8 @@ export default class AirPurifierAccessory extends BaseAccessory {
 
   }
 
-  private airQualityFor(pm25: number): number {
-    const index = AIR_QUALITY_LIMITS.findIndex((limit) => pm25 <= limit);
-    return index < 0 ? AIR_QUALITY_LIMITS.length + 1 : index + 1;
-  }
-
   async getCurrentAirQuality():Promise<CharacteristicValue> {
-    return this.airQualityFor(this.getDeviceInfoNumber(this.pm25CommandType));
+    return airQualityFor(this.getDeviceInfoNumber(this.pm25CommandType));
   }
 
   async getCurrentPM2_5Density():Promise<CharacteristicValue>{

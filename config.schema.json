@@ -72,6 +72,22 @@
         "items": {
           "type": "string"
         }
+      },
+      "matterDevices": {
+        "title": "Devices Published over Matter (Beta)",
+        "description": "GWIDs of devices published over Matter instead of HomeKit. Managed by the plugin's custom UI; needs Homebridge 2.5.1 or later with Matter enabled on the plugin's bridge.",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "matterMigrationDevices": {
+        "title": "Devices Published over HomeKit and Matter (Beta)",
+        "description": "GWIDs of devices published over both HomeKit and Matter, e.g. while moving them from one to the other. Managed by the plugin's custom UI.",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
       }
     }
   },

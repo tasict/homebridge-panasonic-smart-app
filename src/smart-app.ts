@@ -911,6 +911,11 @@ export default class SmartAppApi {
 
   }
 
+  /** The device's last known status, or undefined while none was fetched. */
+  public getCachedStatus(device: SmartAppDevice): SmartAppDeviceInfo | undefined {
+    return this._devicesInfo[device.GWID];
+  }
+
   public setDeviceInfo(
     device: SmartAppDevice,
     commandType: string,

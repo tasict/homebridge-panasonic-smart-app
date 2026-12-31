@@ -1,5 +1,6 @@
+import type SmartAppApi from '../smart-app';
 import { statusKey } from '../taiseia';
-import { SmartAppCommand } from '../types';
+import { SmartAppCommand, SmartAppDevice } from '../types';
 
 /**
  * A device's fan speeds as enum values from its CommandList: `auto` (if the
@@ -9,6 +10,17 @@ export interface FanLevels {
   auto?: string;
   steps: string[];
 }
+
+/** The command that sets a device's fan speed, and its speeds. */
+export interface FanCommand {
+  commandType: string;
+  levels: FanLevels;
+}
+
+// Fan speeds assumed when a device's CommandList doesn't describe them: the
+// enum of the first dehumidifier the plugin supported (0 auto, 1 fast,
+// 2 normal, 3 silent), slowest step first.
+export const LEGACY_FAN_LEVELS: FanLevels = { auto: '0', steps: ['3', '2', '1'] };
 
 // How fast each speed name found in CommandLists is, relative to the others.
 // The enum values themselves are not ordered consistently: one dehumidifier
@@ -78,6 +90,28 @@ export function fanLevelsFromCommand(command: SmartAppCommand | undefined): FanL
   }
 
   return { auto, steps: manual.map((level) => level.value) };
+}
+
+/**
+ * The first of `candidates` the device's CommandList describes as a fan-speed
+ * enum, or `fallback` with the legacy levels when it describes none. Undefined
+ * when the device has no fan speed at all.
+ */
+export function resolveFanCommand(
+  smartApp: SmartAppApi,
+  device: SmartAppDevice,
+  candidates: string[],
+  fallback?: string,
+): FanCommand | undefined {
+  for (const candidate of candidates) {
+    const levels = fanLevelsFromCommand(smartApp.getCommandList(device, candidate));
+    if (levels !== undefined) {
+      return { commandType: normalizeCommandType(candidate), levels };
+    }
+  }
+  return fallback === undefined
+    ? undefined
+    : { commandType: normalizeCommandType(fallback), levels: LEGACY_FAN_LEVELS };
 }
 
 /** The Home app percentage for a manual step, or undefined for auto or an unknown value. */

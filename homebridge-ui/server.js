@@ -2,6 +2,7 @@ const { HomebridgePluginUiServer, RequestError } = require('@homebridge/plugin-u
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
+const QRCode = require('qrcode');
 
 // Kept in sync with src/const.ts / src/token-store.ts. The custom UI talks to
 // the same cloud API and reuses the token the running plugin saved to disk.
@@ -15,6 +16,20 @@ const TOKEN_FILE = 'panasonic-smart-app-session.json';
 // Washers and dryers only when their model reports a finished cycle.
 const SUPPORTED_TYPES = new Set(['1', '3', '4', '6', '8', '14', '17']);
 const LAUNDRY_TYPES = new Set(['3', '6']);
+
+// What a device is over Matter (see src/accessories/matter). Homebridge has no
+// Matter type for the supported types missing here: they stay on HomeKit.
+const MATTER_TYPES = {
+  '1': 'a thermostat',
+  '3': 'sensors for running and done',
+  '6': 'sensors for running and done',
+  '8': 'a fan with an air quality sensor and a nanoe switch',
+  '14': 'a fan with a switch per ventilation mode',
+  '17': 'a switch per circuit',
+};
+
+const PLUGIN_NAME = 'homebridge-panasonic-smart-app';
+const PLATFORM_NAME = 'Panasonic Smart App Platform';
 
 const DEVICE_TYPE_NAMES = {
   '1': 'Air Conditioner',
@@ -81,6 +96,17 @@ function statusPlan(device, commands) {
   }
 }
 
+// Homebridge takes `matter: true` as well as an object without `enabled: false`.
+const matterFlagEnabled = (value) => Boolean(value) && value.enabled !== false;
+
+function readJson(...segments) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(...segments), 'utf-8'));
+  } catch {
+    return undefined;
+  }
+}
+
 const labelOf = (command, value) => {
   const param = ((command && command.Parameters) || []).find((p) => String(p[1]) === String(value));
   return param ? String(param[0]) : undefined;
@@ -95,6 +121,7 @@ class PanasonicUiServer extends HomebridgePluginUiServer {
 
     this.onRequest('/devices', this.handleDevices.bind(this));
     this.onRequest('/statuses', this.handleStatuses.bind(this));
+    this.onRequest('/matter', this.handleMatter.bind(this));
 
     this.ready();
   }
@@ -221,7 +248,46 @@ class PanasonicUiServer extends HomebridgePluginUiServer {
         && (!LAUNDRY_TYPES.has(String(device.DeviceType))
           || laundryStatus(this.commandsFor(device)) !== undefined),
       circuits: (device.Devices || []).length,
+      matterType: MATTER_TYPES[device.DeviceType] || null,
     }));
+  }
+
+  /**
+   * The state of the bridge the plugin last ran on: whether the main bridge has
+   * Matter, which devices Homebridge has published over Matter and HomeKit (to
+   * tell whether the settings are applied yet), and the bridge's pairing code.
+   */
+  async handleMatter() {
+    const storage = this.homebridgeStoragePath || '';
+    const config = readJson(this.homebridgeConfigPath || '') || {};
+    const platform = (config.platforms || []).find((entry) => entry
+      && [PLATFORM_NAME, PLUGIN_NAME + '.' + PLATFORM_NAME].includes(entry.platform));
+    const childBridge = platform && platform._bridge;
+    const username = String((childBridge || config.bridge || {}).username || '')
+      .replace(/:/g, '').toUpperCase();
+
+    // This plugin's devices in one of Homebridge's accessory caches.
+    const gwids = (cache, gwidOf) => [...new Set((Array.isArray(cache) ? cache : [])
+      .filter((accessory) => accessory && accessory.plugin === PLUGIN_NAME)
+      .map((accessory) => gwidOf(accessory.context || {}))
+      .filter(Boolean))];
+
+    const commissioning = readJson(storage, 'matter', username, 'commissioning.json');
+    return {
+      mainBridgeMatter: matterFlagEnabled((config.bridge || {}).matter),
+      matterGwids: gwids(readJson(storage, 'matter', username, 'accessories.json'),
+        (context) => context.gwid),
+      homekitGwids: gwids(readJson(storage, 'accessories',
+        childBridge ? 'cachedAccessories.' + username : 'cachedAccessories'),
+      (context) => (context.device || {}).GWID),
+      // Created the first time the bridge starts with Matter on.
+      pairing: commissioning && commissioning.qrCode ? {
+        code: commissioning.manualPairingCode,
+        qrSvg: await QRCode.toString(commissioning.qrCode, { type: 'svg', margin: 0 }),
+        paired: Boolean(commissioning.commissioned),
+        homes: commissioning.fabricCount || 0,
+      } : null,
+    };
   }
 
   async handleStatuses() {

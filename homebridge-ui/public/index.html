@@ -1,5 +1,8 @@
 <style>
-  .pn-wrap { margin-bottom: 1rem; }
+  /* --pn-accent follows the theme of the Homebridge UI (set by the script). */
+  .pn-wrap { --pn-accent: #0d6efd; --pn-on-accent: #fff; --pn-line: rgba(128, 128, 128, .28); --pn-soft: rgba(128, 128, 128, .1);
+    --pn-warn: #8a5a00; --pn-warn-line: rgba(214, 145, 0, .45); --pn-warn-soft: rgba(255, 183, 0, .12); --pn-done: #1e7e34; margin-bottom: 1rem; }
+  body.dark-mode .pn-wrap { --pn-warn: #f3c969; --pn-warn-soft: rgba(255, 183, 0, .1); --pn-done: #6fcf87; }
   .pn-header h4 { margin-bottom: .25rem; }
   .pn-toolbar { display: flex; align-items: center; gap: .75rem; margin: .75rem 0; flex-wrap: wrap; }
   .pn-msg { font-size: .85rem; }
@@ -32,6 +35,75 @@
      unreadable on dark cards. */
   body.dark-mode .pn-wrap .text-muted { color: rgba(255, 255, 255, .62) !important; }
 
+  /* Matter: one card above the devices. */
+  .pn-matter { margin: 0 0 1rem; }
+  .pn-matter .card-body { padding: 1rem 1.1rem; }
+  .pn-matter-head { display: flex; align-items: center; gap: .85rem; }
+  .pn-matter-mark { flex: none; width: 2.4rem; height: 2.4rem; border-radius: .7rem; display: grid; place-items: center; background: var(--pn-soft); transition: background-color .2s, color .2s; }
+  .pn-matter-mark svg { width: 1.4rem; height: 1.4rem; }
+  .pn-matter.pn-is-on .pn-matter-mark { background: var(--pn-accent); color: var(--pn-on-accent); }
+  .pn-matter-head h5 { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
+  .pn-matter-sub { font-size: .85rem; margin: .1rem 0 0; }
+  .pn-matter-switch { flex: none; margin: 0; font-size: 1.25rem; }
+  .pn-matter-switch input { cursor: pointer; }
+  .pn-matter-body { font-size: .88rem; }
+  .pn-matter-body:not(:empty) { margin-top: 1rem; }
+  .pn-matter-body p { margin: 0; }
+
+  .pn-matter-body ol.pn-steps { list-style: none; margin-bottom: 0; padding: 0 !important; }
+  .pn-step { position: relative; padding: 0 0 1.05rem 2.35rem; }
+  .pn-step:last-child { padding-bottom: 0; }
+  .pn-step::before { content: ""; position: absolute; left: .72rem; top: 1.75rem; bottom: .25rem; width: 2px; border-radius: 1px; background: var(--pn-line); }
+  .pn-step:last-child::before { display: none; }
+  .pn-step-dot { position: absolute; left: 0; top: 0; width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; font-size: .78rem; font-weight: 600; border: 1.5px solid var(--pn-line); }
+  .pn-step-dot svg { width: .9rem; height: .9rem; stroke-width: 2.6; }
+  .pn-step-title { font-weight: 600; line-height: 1.5rem; }
+  .pn-step-later .pn-step-title { font-weight: 400; opacity: .65; }
+  .pn-step-now .pn-step-dot { background: var(--pn-accent); border-color: var(--pn-accent); color: var(--pn-on-accent); }
+  .pn-step-done .pn-step-dot { border-color: currentColor; color: var(--pn-done); }
+  .pn-step-done .pn-step-title { font-weight: 400; }
+  .pn-step-text { max-width: 34rem; }
+  .pn-step-text + .btn { margin-top: .7rem; }
+  .pn-step-title + .pn-pair { margin-top: .55rem; }
+
+  /* The pairing code, laid out like the Matter label on a product. */
+  .pn-pair { display: flex; align-items: center; gap: 1.1rem; flex-wrap: wrap; }
+  .pn-label { flex: none; background: #fff; color: #111; border-radius: .6rem; padding: .8rem .8rem .55rem; width: 10.6rem; text-align: center; box-shadow: 0 0 0 1px rgba(0, 0, 0, .12); }
+  .pn-label svg { display: block; width: 100%; height: auto; }
+  .pn-label-code { margin-top: .5rem; font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .02em; line-height: 1.3; user-select: all; }
+  .pn-pair-help { flex: 1 1 14rem; min-width: 0; max-width: 24rem; }
+  .pn-pair-help p + p { margin-top: .5rem; }
+
+  .pn-beta { margin-left: .25rem; padding: .1rem .5rem; border: 1px solid currentColor; border-radius: 1rem; font-size: .7rem; font-weight: 600; vertical-align: .1rem; opacity: .75; }
+  .pn-note { display: flex; gap: .7rem; align-items: flex-start; padding: .75rem .85rem; border-radius: .6rem; background: var(--pn-soft); }
+  .pn-note > svg { flex: none; width: 1.2rem; height: 1.2rem; margin-top: .08rem; }
+  .pn-note-title { font-weight: 600; }
+  .pn-note .btn { margin-top: .6rem; }
+  .pn-note-warn { background: var(--pn-warn-soft); box-shadow: inset 0 0 0 1px var(--pn-warn-line); }
+  .pn-note-warn > svg, .pn-note-warn .pn-note-title { color: var(--pn-warn); }
+  .pn-matter-body > * + * { margin-top: 1rem; }
+  .pn-matter-body > .pn-note + .pn-note { margin-top: .6rem; }
+  /* The page's own list styles would indent it otherwise. */
+  .pn-note ul.pn-names { display: flex; flex-wrap: wrap; gap: .35rem; margin: .45rem 0 0 !important; padding: 0 !important; list-style: none; }
+  .pn-note ul.pn-names li { font-size: .78rem; padding: .1rem .55rem !important; border-radius: .7rem; border: 1px solid var(--pn-warn-line); }
+
+  /* Where one device is published. */
+  .pn-proto { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--pn-line); }
+  .pn-proto:empty { display: none; }
+  .pn-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border-radius: .55rem; background: var(--pn-soft); }
+  .pn-seg label { position: relative; margin: 0; cursor: pointer; }
+  .pn-seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .pn-seg span { display: block; text-align: center; font-size: .8rem; line-height: 1.75rem; border-radius: .4rem; transition: background-color .15s, color .15s; }
+  .pn-seg input:hover + span { background: var(--pn-soft); }
+  .pn-seg input:checked + span { background: var(--pn-accent); color: var(--pn-on-accent); font-weight: 600; }
+  .pn-seg input:focus-visible + span { outline: 2px solid var(--pn-accent); outline-offset: 2px; }
+  .pn-seg input:disabled + span { opacity: .6; }
+  .pn-proto-note { font-size: .76rem; margin: .45rem 0 0; }
+  .pn-only { display: flex; align-items: center; gap: .4rem; font-size: .8rem; font-weight: 600; color: var(--pn-warn); }
+  .pn-only svg { width: 1rem; height: 1rem; }
+  @media (max-width: 420px) { .pn-step { padding-left: 2rem; } }
+  @media (prefers-reduced-motion: reduce) { .pn-wrap * { transition: none !important; } }
+
   /* Support: one quiet line below the devices, never in the way of a task.
      The cup icon is inlined because the iframe loads nothing external. */
   .pn-support { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 1.25rem; padding-top: .85rem; border-top: 1px solid rgba(128, 128, 128, .25); font-size: 12.5px; }
@@ -47,10 +119,30 @@
   <div class="pn-header">
     <h4>Panasonic Smart App Devices</h4>
     <p class="text-muted pn-msg">
-      Devices on your account are listed below. Supported devices can be toggled in or out of
-      HomeKit; changes take effect after you restart Homebridge.
+      Choose which devices on your account to publish. Changes are saved right away and take
+      effect after you restart Homebridge.
     </p>
   </div>
+
+  <section id="pn-matter" class="pn-matter card" aria-labelledby="pn-matter-title" style="display:none;">
+    <div class="card-body">
+      <div class="pn-matter-head">
+        <div id="pn-matter-mark" class="pn-matter-mark"></div>
+        <div class="pn-title">
+          <h5 id="pn-matter-title">Matter <span class="pn-beta">Beta</span></h5>
+          <p id="pn-matter-sub" class="pn-matter-sub text-muted" aria-live="polite"></p>
+        </div>
+        <div class="form-check form-switch custom-control custom-switch pn-matter-switch">
+          <input type="checkbox" class="form-check-input custom-control-input" id="pn-matter-switch"
+            aria-labelledby="pn-matter-title" aria-describedby="pn-matter-sub">
+          <label class="form-check-label custom-control-label" for="pn-matter-switch"></label>
+        </div>
+      </div>
+      <div id="pn-matter-body" class="pn-matter-body"></div>
+    </div>
+  </section>
+
+  <span id="pn-accent-probe" class="btn btn-primary" style="display:none;"></span>
 
   <div class="pn-toolbar">
     <button id="pn-refresh" type="button" class="btn btn-primary btn-sm">Load devices</button>
@@ -75,6 +167,12 @@
     const refreshBtn = document.getElementById('pn-refresh');
     const msgEl = document.getElementById('pn-msg');
 
+    const PLATFORM_NAME = 'Panasonic Smart App Platform';
+    // Kept in sync with MATTER_MIN_HOMEBRIDGE_VERSION in src/settings.ts.
+    const MATTER_MIN_VERSION = '2.5.1';
+
+    let lastDevices = [];
+
     const MODES = ['Cool', 'Dry', 'Fan', 'Auto', 'Heat'];
 
     let config = {};
@@ -85,6 +183,19 @@
       config = {};
     }
 
+    // Take the accent colour from the theme's own primary button. Its styles
+    // may load after this script runs, so this is called again later.
+    const accentProbe = document.getElementById('pn-accent-probe');
+    function applyAccent() {
+      const { backgroundColor, color } = getComputedStyle(accentProbe);
+      if (!/^rgba\(.*, 0\)$|^transparent$/.test(backgroundColor)) {
+        const wrap = document.querySelector('.pn-wrap');
+        wrap.style.setProperty('--pn-accent', backgroundColor);
+        wrap.style.setProperty('--pn-on-accent', color);
+      }
+    }
+    homebridge.addEventListener('ready', applyAccent);
+
     // Show the standard credentials/advanced form under the device cards.
     homebridge.showSchemaForm();
 
@@ -92,16 +203,36 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-    const excludedSet = () => new Set(
-      (config.excludedDevices || []).map((gwid) => String(gwid).toUpperCase()));
+    // GWIDs in one of the config's device lists, upper-cased like the plugin compares them.
+    const gwidKey = (device) => String(device.gwid).toUpperCase();
+    const gwidList = (source, name) => new Set((Array.isArray(source[name]) ? source[name] : [])
+      .map((gwid) => String(gwid).toUpperCase()));
+    const excludedSet = () => gwidList(config, 'excludedDevices');
 
-    async function persistExclusions(set) {
-      config.excludedDevices = Array.from(set);
-      if (!config.platform) {
-        config.platform = 'Panasonic Smart App Platform';
-      }
-      await homebridge.updatePluginConfig([config]);
-      await homebridge.savePluginConfig();
+    // Saves one change at a time, onto the current config: the form below edits
+    // the same one. `change` gets the config block to modify.
+    let saving = Promise.resolve();
+    function save(change) {
+      const result = saving.then(async () => {
+        const before = await homebridge.getPluginConfig();
+        const blocks = JSON.parse(JSON.stringify(before.length ? before : [{}]));
+        blocks[0].platform = blocks[0].platform || PLATFORM_NAME;
+        change(blocks[0]);
+        await homebridge.updatePluginConfig(blocks);
+        try {
+          await homebridge.savePluginConfig();
+        } catch (e) {
+          // Don't leave the change behind for the form's own Save button. A
+          // list can only be emptied: the UI merges the blocks it is given.
+          await homebridge.updatePluginConfig([Object.assign(
+            { excludedDevices: [], matterDevices: [], matterMigrationDevices: [] },
+            before[0])].concat(before.slice(1)));
+          throw e;
+        }
+        config = blocks[0];
+      });
+      saving = result.catch(() => {});
+      return result;
     }
 
     // Inline SVG icons: the iframe gets Bootstrap but no icon font.
@@ -122,6 +253,14 @@
         + '<path d="M12 9v3"/>'),
     };
     const OTHER_ICON = svg('<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M5 10h14M8 6.5v1M8 13v2"/>');
+
+    const CHECK_ICON = svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>');
+    const WARN_ICON = svg('<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 16.9h.01"/>');
+    const INFO_ICON = svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>');
+    // Three devices around one hub.
+    const MATTER_ICON = svg('<circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="4.2" r="1.7"/>'
+      + '<circle cx="5.2" cy="16" r="1.7"/><circle cx="18.8" cy="16" r="1.7"/>'
+      + '<path d="M12 5.9v3.5M9.7 13.3l-3 1.8M14.3 13.3l3 1.8"/>');
 
     function iconFor(type) {
       return ICONS[String(type)] || OTHER_ICON;
@@ -207,6 +346,7 @@
 
       const excluded = excludedSet();
       statusElements.clear();
+      protocolElements.clear();
 
       devices.forEach((device, index) => {
         const key = String(device.gwid).toUpperCase();
@@ -221,7 +361,7 @@
           ? '<div class="form-check form-switch custom-control custom-switch pn-switch">'
             + '<input type="checkbox" class="form-check-input custom-control-input" id="' + switchId + '"'
             + (included ? ' checked' : '') + '>'
-            + '<label class="form-check-label custom-control-label" for="' + switchId + '">In HomeKit</label>'
+            + '<label class="form-check-label custom-control-label" for="' + switchId + '"></label>'
             + '</div>'
           : '<span class="badge bg-secondary badge-secondary pn-badge">Not supported</span>';
 
@@ -241,32 +381,422 @@
           + ' &middot; ' + escapeHtml(device.gwid) + '</div>'
           + '<div class="pn-status">'
           + '<span class="text-muted pn-msg">Loading status…</span></div>'
+          + (device.supported ? '<div class="pn-proto"></div>' : '')
           + '</div>';
         grid.appendChild(card);
         statusElements.set(String(device.gwid), card.querySelector('.pn-status'));
 
         if (device.supported) {
-          const input = card.querySelector('input[type="checkbox"]');
+          protocolElements.set(device, {
+            host: card.querySelector('.pn-proto'),
+            label: card.querySelector('.pn-switch label'),
+            index,
+          });
+          const input = card.querySelector('.pn-switch input');
           input.addEventListener('change', async () => {
-            const set = excludedSet();
-            if (input.checked) {
-              set.delete(key);
-            } else {
-              set.add(key);
-            }
+            const include = input.checked;
             try {
-              await persistExclusions(set);
+              await save((next) => {
+                const set = gwidList(next, 'excludedDevices');
+                if (include) {
+                  set.delete(key);
+                } else {
+                  set.add(key);
+                }
+                next.excludedDevices = Array.from(set);
+              });
               homebridge.toast.success(
-                escapeHtml(device.name) + (input.checked ? ' will be included.' : ' will be excluded.'),
+                escapeHtml(device.name) + (include ? ' will be included.' : ' will be excluded.'),
                 'Saved');
             } catch (e) {
-              input.checked = !input.checked;
+              input.checked = !include;
               homebridge.toast.error('Could not save the change.', 'Panasonic Smart App');
             }
+            renderMatter();
           });
         }
       });
+      renderMatter();
     }
+
+    // ----- Matter -----
+
+    const matterCard = document.getElementById('pn-matter');
+    const matterSub = document.getElementById('pn-matter-sub');
+    const matterSwitch = document.getElementById('pn-matter-switch');
+    const matterBody = document.getElementById('pn-matter-body');
+    document.getElementById('pn-matter-mark').innerHTML = MATTER_ICON;
+
+    // The protocol part of each supported device's card, by device.
+    const protocolElements = new Map();
+    // What Homebridge currently publishes, and the pairing code (see /matter in server.js).
+    let matterState = { mainBridgeMatter: false, matterGwids: [], homekitGwids: [], pairing: null };
+    // The lists as they were before Matter was switched off, in case it goes back on.
+    let lastProtocols = null;
+
+    const PROTOCOLS = [['hap', 'HomeKit'], ['both', 'Both'], ['matter', 'Matter']];
+    const TYPE_PLURALS = { '4': 'dehumidifiers' };
+
+    const count = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
+    const typePlural = (device) => TYPE_PLURALS[String(device.deviceType)]
+      || String(device.typeName).toLowerCase() + 's';
+
+    function isAtLeast(version, minimum) {
+      const [release, prerelease] = String(version).split('-');
+      const parts = release.split('.').map(Number);
+      const wanted = minimum.split('.').map(Number);
+      for (let i = 0; i < 3; i++) {
+        if ((parts[i] || 0) !== wanted[i]) {
+          return (parts[i] || 0) > wanted[i];
+        }
+      }
+      return !prerelease;
+    }
+
+    const homebridgeVersion = () =>
+      ((homebridge.serverEnv || {}).env || {}).homebridgeVersion || '';
+    const isTooOld = () => homebridgeVersion() !== ''
+      && !isAtLeast(homebridgeVersion(), MATTER_MIN_VERSION);
+    const isMatterFlagOn = (value) => Boolean(value) && value.enabled !== false;
+    const childBridge = (source = config) =>
+      (source._bridge && typeof source._bridge === 'object' ? source._bridge : null);
+    const isBridgeReady = () => !isTooOld() && (childBridge() !== null || matterState.mainBridgeMatter);
+
+    // Same rules as the plugin's resolveProtocol().
+    function protocolOf(device, source = config) {
+      if (!device.matterType) {
+        return 'hap';
+      }
+      return gwidList(source, 'matterMigrationDevices').has(gwidKey(device)) ? 'both'
+        : gwidList(source, 'matterDevices').has(gwidKey(device)) ? 'matter' : 'hap';
+    }
+
+    const includedDevices = () => {
+      const excluded = excludedSet();
+      return lastDevices.filter((device) => device.supported && !excluded.has(gwidKey(device)));
+    };
+    const has = (gwids, device) => gwids.some((gwid) => String(gwid).toUpperCase() === gwidKey(device));
+
+    // Whether Homebridge still has to be restarted for the Matter settings.
+    function isRestartPending() {
+      const included = includedDevices();
+      return matterState.matterGwids.some((gwid) => !included.some((device) =>
+        has([gwid], device) && protocolOf(device) !== 'hap'))
+        || included.some((device) => {
+          const protocol = protocolOf(device);
+          return protocol !== 'hap' && (!has(matterState.matterGwids, device)
+            || has(matterState.homekitGwids, device) !== (protocol === 'both'));
+        });
+    }
+
+    // Saves where devices are published: a list of [device, protocol], or the
+    // two lists themselves. A child bridge's own Matter switch follows.
+    async function saveProtocols(changes, message) {
+      try {
+        await save((next) => {
+          const lists = {
+            both: gwidList(next, 'matterMigrationDevices'), matter: gwidList(next, 'matterDevices') };
+          if (Array.isArray(changes)) {
+            for (const [device, protocol] of changes) {
+              lists.both.delete(gwidKey(device));
+              lists.matter.delete(gwidKey(device));
+              if (lists[protocol]) {
+                lists[protocol].add(gwidKey(device));
+              }
+            }
+          } else {
+            Object.assign(lists, changes);
+          }
+          next.matterMigrationDevices = Array.from(lists.both);
+          next.matterDevices = Array.from(lists.matter);
+
+          const bridge = childBridge(next);
+          if (bridge) {
+            // While Matter accessories are left the plugin needs Matter to
+            // remove them, so it stays on until that is done.
+            const isUsed = lists.both.size + lists.matter.size + matterState.matterGwids.length > 0;
+            bridge.matter = Object.assign({}, bridge.matter, { enabled: isUsed });
+            if (isUsed) {
+              delete bridge.matter.externalsOnly;
+            }
+            if (isHomeKitOff(bridge)
+              && includedDevices().some((device) => protocolOf(device, next) !== 'matter')) {
+              bridge.hap = Object.assign({}, bridge.hap, { enabled: true });
+            }
+          }
+        });
+        if (message) {
+          homebridge.toast.success(message, 'Saved');
+        }
+      } catch (e) {
+        homebridge.toast.error('Could not save the change.', 'Panasonic Smart App');
+      }
+      renderMatter();
+    }
+
+    const isHomeKitOff = (bridge) => Boolean(bridge && bridge.hap && bridge.hap.enabled === false);
+
+    async function saveBridgeFlag(name, enabled) {
+      try {
+        await save((next) => {
+          const bridge = childBridge(next);
+          bridge[name] = Object.assign({}, bridge[name], { enabled });
+        });
+        homebridge.toast.success('Restart Homebridge to apply the change.', 'Saved');
+      } catch (e) {
+        homebridge.toast.error('Could not save the change.', 'Panasonic Smart App');
+      }
+      renderMatter();
+    }
+
+    function element(tag, className, html) {
+      const el = document.createElement(tag);
+      el.className = className;
+      if (html !== undefined) {
+        el.innerHTML = html;
+      }
+      return el;
+    }
+
+    function actionButton(label, onClick, className = 'btn-primary') {
+      const button = element('button', 'btn btn-sm ' + className);
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', () => {
+        button.disabled = true;
+        onClick();
+      });
+      return button;
+    }
+
+    // A box with an icon, a title and what to do about it. `html` is markup.
+    function note(kind, title, html, button) {
+      const box = element('div', 'pn-note' + (kind === 'warn' ? ' pn-note-warn' : ''),
+        kind === 'warn' ? WARN_ICON : INFO_ICON);
+      const text = element('div', '',
+        '<p class="pn-note-title">' + escapeHtml(title) + '</p><div>' + html + '</div>');
+      if (button) {
+        text.appendChild(button);
+      }
+      box.appendChild(text);
+      return box;
+    }
+
+    // The devices that can't use Matter: what they are, why, and what that means.
+    function unsupportedNote(devices, isOn) {
+      const kinds = Array.from(new Set(devices.map(typePlural))).join(' and ');
+      const one = devices.length === 1;
+      const names = devices.map((device) =>
+        '<li>' + escapeHtml(device.name || device.model) + '</li>').join('');
+      const text = '<p>Homebridge has no Matter type for ' + escapeHtml(kinds) + ' yet, so '
+        + (one ? 'it stays' : 'they stay') + ' on HomeKit. '
+        + (isOn
+          ? 'Keep the HomeKit bridge in Apple Home: home apps that only use Matter won’t show '
+            + (one ? 'it.' : 'them.')
+          : (one ? 'It keeps' : 'They keep') + ' working as now, but home apps that only use '
+            + 'Matter won’t show ' + (one ? 'it.' : 'them.'))
+        + '</p><ul class="pn-names">' + names + '</ul>';
+      return note('warn', count(devices.length, 'device') + ' can’t use Matter', text);
+    }
+
+    function step(number, state, title, content) {
+      const item = element('li', 'pn-step pn-step-' + state,
+        '<span class="pn-step-dot" aria-hidden="true">'
+        + (state === 'done' ? CHECK_ICON : number) + '</span>');
+      const heading = element('div', 'pn-step-title');
+      heading.textContent = title;
+      if (state === 'now') {
+        item.setAttribute('aria-current', 'step');
+      }
+      item.appendChild(heading);
+      (content || []).forEach((el) => item.appendChild(el));
+      return item;
+    }
+
+    const paragraph = (text) => {
+      const p = element('p', 'pn-step-text text-muted');
+      p.textContent = text;
+      return p;
+    };
+
+    // Restart, pair, and leave HomeKit: what is done, and what to do now.
+    function stepsList(devices) {
+      const { pairing } = matterState;
+      const onBoth = devices.filter((device) => protocolOf(device) === 'both');
+      const done = [!isRestartPending(), Boolean(pairing && pairing.paired), onBoth.length === 0];
+      const now = done.indexOf(false);
+      const state = (i) => (done[i] ? 'done' : i === now ? 'now' : 'later');
+
+      if (now < 0) {
+        return note('info', 'Paired, and everything is applied',
+          'To use the devices in another home app as well, turn on pairing mode for the bridge '
+          + 'in the first app.');
+      }
+
+      const steps = element('ol', 'pn-steps');
+      steps.appendChild(step(1, state(0), 'Restart Homebridge', now === 0 && [paragraph(
+        'Your settings are saved. This page moves on by itself once Homebridge is back. If it '
+        + 'doesn’t, look for Matter in the Homebridge log.')]));
+
+      const pair = [];
+      if (now === 1 && pairing) {
+        const box = element('div', 'pn-pair');
+        const label = element('div', 'pn-label', pairing.qrSvg);
+        const code = element('div', 'pn-label-code');
+        code.textContent = pairing.code;
+        label.appendChild(code);
+        label.querySelector('svg').setAttribute('aria-hidden', 'true');
+        box.appendChild(label);
+        box.appendChild(element('div', 'pn-pair-help text-muted',
+          '<p>In your home app, add a new device and scan this code, or type the number.</p>'
+          + '<p>You pair once; all your devices come with it. If the app says the bridge isn’t '
+          + 'certified, add it anyway.</p>'));
+        pair.push(box);
+      } else if (now === 1) {
+        pair.push(paragraph('The pairing code isn’t there yet. It appears here once Homebridge '
+          + 'has started with Matter.'));
+      }
+      steps.appendChild(step(2, state(1), 'Pair with your home app', pair));
+
+      steps.appendChild(step(3, state(2), 'Remove the HomeKit copies', now === 2 && [
+        paragraph(count(onBoth.length, 'device is', 'devices are') + ' in HomeKit and Matter. '
+          + 'Set up rooms and automations for the Matter ones first, then remove the HomeKit '
+          + 'ones. You can also keep both.'),
+        actionButton('Use Matter only', () => saveProtocols(
+          onBoth.map((device) => [device, 'matter']),
+          'Restart Homebridge to remove the HomeKit copies.')),
+      ]));
+      return steps;
+    }
+
+    function renderMatter() {
+      applyAccent();
+      const included = includedDevices();
+      const capable = included.filter((device) => device.matterType);
+      const unsupported = included.filter((device) => !device.matterType);
+      const onMatter = capable.filter((device) => protocolOf(device) !== 'hap');
+      const isOn = onMatter.length > 0;
+      const bridge = childBridge();
+
+      matterCard.style.display = lastDevices.length ? '' : 'none';
+      matterCard.classList.toggle('pn-is-on', isOn && isBridgeReady());
+      matterSwitch.checked = isOn;
+      // Off stays possible in any case; on needs a bridge that can do it.
+      matterSwitch.disabled = !isOn && (!isBridgeReady() || capable.length === 0);
+
+      matterSub.textContent = isTooOld()
+        ? 'Needs Homebridge ' + MATTER_MIN_VERSION + ' or later. You have ' + homebridgeVersion() + '.'
+        : isOn && isBridgeReady() ? (onMatter.length < included.length
+          ? onMatter.length + ' of ' + included.length + ' devices use Matter.'
+          : count(onMatter.length, 'device uses', 'devices use') + ' Matter.')
+          : isOn ? 'Your devices stay on HomeKit until Matter is on for the bridge.'
+            : 'Publish your devices over Matter too, so home apps other than Apple Home can use them.';
+
+      const body = [];
+      if (!isTooOld()) {
+        if (!isBridgeReady()) {
+          body.push(note(isOn ? 'warn' : 'info', 'Matter is off for the main bridge',
+            'This plugin runs on the main Homebridge bridge. Turn Matter on in the Homebridge '
+            + 'settings and restart, or give the plugin its own bridge (Child Bridge Config in the '
+            + 'plugin’s menu). Then switch Matter on here.'));
+        } else if (isOn) {
+          body.push(stepsList(onMatter));
+        } else if (matterState.matterGwids.length > 0) {
+          body.push(note('info', 'Restart Homebridge to finish',
+            'The restart removes the Matter devices from your home app'
+            + (bridge ? '. Matter stays on for this bridge until then.' : '.')
+            + (included.some((device) => has(matterState.matterGwids, device)
+              && !has(matterState.homekitGwids, device))
+              ? ' Devices that used Matter only come back to HomeKit as new accessories, without '
+                + 'their rooms and automations.' : '')));
+        } else if (bridge && isMatterFlagOn(bridge.matter)) {
+          body.push(note('info', 'Matter is on for this child bridge, but no device uses it',
+            'If the bridge is still in your home app, remove it there.',
+            actionButton('Turn Matter off for the bridge', () => saveBridgeFlag('matter', false),
+              'btn-outline-secondary')));
+        }
+        if (unsupported.length > 0) {
+          body.push(unsupportedNote(unsupported, isOn));
+        }
+        if (isHomeKitOff(bridge) && included.some((device) => protocolOf(device) !== 'matter')) {
+          body.push(note('warn', 'HomeKit is off for this child bridge',
+            'Devices that stay on HomeKit don’t show up anywhere.',
+            actionButton('Turn HomeKit on', () => saveBridgeFlag('hap', true))));
+        }
+      }
+      matterBody.replaceChildren(...body);
+
+      protocolElements.forEach((parts, device) =>
+        renderProtocol(device, parts, isOn, included.includes(device)));
+    }
+
+    // The protocol choice on a device's card; only there while Matter is in use.
+    function renderProtocol(device, { host, label, index }, isOn, isIncluded) {
+      label.textContent = isOn ? 'Included' : 'In HomeKit';
+
+      if (!isOn || !isIncluded) {
+        host.replaceChildren();
+        return;
+      }
+      if (!device.matterType) {
+        host.replaceChildren(
+          element('div', 'pn-only', WARN_ICON + '<span>HomeKit only</span>'),
+          element('p', 'pn-proto-note text-muted', 'Homebridge has no Matter type for '
+            + escapeHtml(typePlural(device)) + ' yet.'));
+        return;
+      }
+
+      const protocol = protocolOf(device);
+      let group = host.querySelector('.pn-seg');
+      // Kept across updates, so the keyboard focus stays on it.
+      if (!group) {
+        group = element('div', 'pn-seg', PROTOCOLS.map(([value, name]) =>
+          '<label><input type="radio" name="pn-proto-' + index + '" value="' + value + '">'
+          + '<span>' + name + '</span></label>').join(''));
+        group.setAttribute('role', 'radiogroup');
+        group.setAttribute('aria-label', 'Publish ' + device.name + ' over');
+        group.addEventListener('change', (event) =>
+          saveProtocols([[device, event.target.value]]));
+        host.replaceChildren(group, element('p', 'pn-proto-note text-muted'));
+      }
+      group.querySelectorAll('input').forEach((input) => {
+        input.checked = input.value === protocol;
+      });
+      host.querySelector('.pn-proto-note').textContent = protocol === 'hap'
+        ? 'Not published over Matter.' : 'Over Matter it shows as ' + device.matterType + '.';
+    }
+
+    matterSwitch.addEventListener('change', () => {
+      if (matterSwitch.checked) {
+        // Both first: nothing leaves HomeKit until the Matter side is set up.
+        const capable = includedDevices().filter((device) => device.matterType);
+        saveProtocols(lastProtocols || capable.map((device) => [device, 'both']),
+          'Restart Homebridge to publish your devices over Matter.');
+      } else {
+        lastProtocols = {
+          both: gwidList(config, 'matterMigrationDevices'), matter: gwidList(config, 'matterDevices') };
+        saveProtocols({ both: new Set(), matter: new Set() },
+          'Restart Homebridge to go back to HomeKit only.');
+      }
+    });
+
+    async function refreshMatter() {
+      const state = await homebridge.request('/matter').catch(() => null);
+      if (state && JSON.stringify(state) !== JSON.stringify(matterState)) {
+        matterState = state;
+        renderMatter();
+      }
+    }
+
+    // Follow the restart and the pairing while the card waits for one of them.
+    setInterval(() => {
+      const isWaiting = isRestartPending() || !isBridgeReady()
+        || !(matterState.pairing && matterState.pairing.paired);
+      const isInUse = matterSwitch.checked || matterState.matterGwids.length > 0;
+      if (!document.hidden && lastDevices.length && !isTooOld() && isWaiting && isInUse) {
+        refreshMatter();
+      }
+    }, 4000);
 
     // Each device's status element, by GWID.
     const statusElements = new Map();
@@ -280,8 +810,6 @@
         }
       }
     }
-
-    let lastDevices = [];
 
     async function loadDevices() {
       refreshBtn.disabled = true;
@@ -302,6 +830,7 @@
         });
         lastDevices = devices;
         renderDevices(devices);
+        refreshMatter();
         msgEl.textContent = devices.length
           ? (devices.length + ' device(s) found.') : '';
 
@@ -311,6 +840,9 @@
           .catch(() => { /* status is best-effort */ });
       } catch (e) {
         grid.innerHTML = '';
+        lastDevices = [];
+        protocolElements.clear();
+        renderMatter();
         msgEl.textContent = '';
         homebridge.toast.error(
           (e && e.message) || 'Failed to load devices.', 'Panasonic Smart App');

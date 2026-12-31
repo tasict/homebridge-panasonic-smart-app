@@ -29,5 +29,14 @@ export const STORED_TOKEN_MAX_REUSE_AGE = 259200 * 1000;
 export const DEVICE_STATUS_REFRESH_INTERVAL = 60 * 1000;
 
 // When a device keeps failing to respond, its polling backs off exponentially
-// up to this many refresh intervals between attempts (see BaseAccessory).
+// up to this many refresh intervals between attempts (see DevicePoller).
 export const MAX_REFRESH_BACKOFF_INTERVALS = 8;
+
+// The first Homebridge version whose Matter support has what the plugin needs
+// (see PanasonicPlatform.detectMatter).
+export const MATTER_MIN_HOMEBRIDGE_VERSION = '2.5.1';
+
+// The bridge's Matter server can still be starting when the plugin registers
+// its accessories: try for 10 x 3 sec = 30 sec.
+export const MATTER_REGISTER_ATTEMPTS = 10;
+export const MATTER_REGISTER_RETRY_DELAY = 3 * 1000;

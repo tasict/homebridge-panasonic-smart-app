@@ -2,9 +2,21 @@ import { Service, PlatformAccessory, CharacteristicValue } from 'homebridge';
 import PanasonicPlatform from '../platform';
 import BaseAccessory from './base';
 import {
-  findCommandByName, isEnum, isReading, normalizeCommandType, sameCode,
+  FanCommand,
+  findCommandByName,
+  isEnum,
+  isReading,
+  normalizeCommandType,
+  resolveFanCommand,
+  sameCode,
 } from './command-helpers';
-import { PanasonicAccessoryContext, SmartAppCommand, SmartAppDeviceInfo } from '../types';
+import type SmartAppApi from '../smart-app';
+import {
+  PanasonicAccessoryContext,
+  SmartAppCommand,
+  SmartAppDevice,
+  SmartAppDeviceInfo,
+} from '../types';
 
 // Candidate codes, tried when the CommandList doesn't name the feature. The
 // Taiwanese FY-ZY series uses 0x15 (換氣模式) and 0x56 (風量); TaiSEIA's
@@ -13,6 +25,45 @@ const MODE_CANDIDATES = ['0x15', '0x01'];
 const FAN_CANDIDATES = ['0x56', '0x02'];
 // Indoor and outdoor temperature readings, shown only if the model lists them.
 const TEMPERATURE_CANDIDATES = ['0x04', '0x05'];
+
+export interface ErvCommands {
+  // Undefined on models without a fan speed.
+  fan?: FanCommand;
+  // The ventilation mode, undefined on models without one.
+  mode?: string;
+  temperatures: { commandType: string; name: string }[];
+}
+
+/** Resolves a heat exchanger's codes from its model's CommandList. */
+export function resolveErvCommands(
+  smartApp: SmartAppApi, device: SmartAppDevice): ErvCommands {
+  const commands = smartApp.getCommands(device);
+  const listed = (code: string) =>
+    commands.find((command) => sameCode(command.CommandType, code));
+
+  const namedFan = findCommandByName(commands, /風量|風速/, isEnum);
+  const fan = resolveFanCommand(
+    smartApp, device, namedFan ? [namedFan.CommandType] : FAN_CANDIDATES);
+
+  // The ventilation mode: an enum named like one, else the first candidate
+  // listed as an enum - never the fan speed command.
+  const isMode = (command: SmartAppCommand | undefined): command is SmartAppCommand =>
+    command !== undefined && isEnum(command)
+    && !(fan !== undefined && sameCode(command.CommandType, fan.commandType));
+  const mode = findCommandByName(commands, /換氣|模式/, isMode)
+    ?? MODE_CANDIDATES.map(listed).find(isMode);
+
+  const temperatures = TEMPERATURE_CANDIDATES
+    .map(listed)
+    .filter((command): command is SmartAppCommand => command !== undefined
+      && isReading(command) && /溫/.test(command.CommandName ?? ''))
+    .map((command) => ({
+      commandType: normalizeCommandType(command.CommandType),
+      name: command.CommandName,
+    }));
+
+  return { fan, mode: mode && normalizeCommandType(mode.CommandType), temperatures };
+}
 
 /**
  * A heat exchanger (全熱交換器, ERV). HomeKit has no ventilation service, so it
@@ -33,21 +84,13 @@ export default class ErvAccessory extends BaseAccessory {
     super(platform, accessory);
 
     const device = accessory.context.device;
-    const commands = this.platform.smartApp.getCommands(device);
-    const listed = (code: string) =>
-      commands.find((command) => sameCode(command.CommandType, code));
-
-    const fan = findCommandByName(commands, /風量|風速/, isEnum);
-    this.hasFan = this.useFanCommand(fan ? [fan.CommandType] : FAN_CANDIDATES);
-
-    // The ventilation mode: an enum named like one, else the first candidate
-    // listed as an enum - never the fan speed command.
-    const isMode = (command: SmartAppCommand | undefined): command is SmartAppCommand =>
-      command !== undefined && isEnum(command)
-      && !(this.hasFan && sameCode(command.CommandType, this.fanCommandType));
-    const mode = findCommandByName(commands, /換氣|模式/, isMode)
-      ?? MODE_CANDIDATES.map(listed).find(isMode);
-    this.modeCommandType = mode ? normalizeCommandType(mode.CommandType) : undefined;
+    const commands = resolveErvCommands(this.platform.smartApp, device);
+    this.hasFan = commands.fan !== undefined;
+    if (commands.fan !== undefined) {
+      this.fanCommandType = commands.fan.commandType;
+      this.fanLevels = commands.fan.levels;
+    }
+    this.modeCommandType = commands.mode;
 
     this.services['Fan'] = this.accessory.getService(this.platform.Service.Fanv2)
       || this.accessory.addService(this.platform.Service.Fanv2);
@@ -85,17 +128,12 @@ export default class ErvAccessory extends BaseAccessory {
     }
 
     //////////
-    for (const code of TEMPERATURE_CANDIDATES) {
-      const command = listed(code);
-      if (command === undefined || !isReading(command) || !/溫/.test(command.CommandName ?? '')) {
-        continue;
-      }
-      const commandType = normalizeCommandType(code);
+    for (const { commandType, name } of commands.temperatures) {
       const subtype = 'Temperature_' + commandType;
       const { TemperatureSensor } = this.platform.Service;
       const service = this.accessory.getServiceById(TemperatureSensor, subtype)
-        || this.accessory.addService(TemperatureSensor, command.CommandName, subtype);
-      service.setCharacteristic(this.platform.Characteristic.Name, command.CommandName);
+        || this.accessory.addService(TemperatureSensor, name, subtype);
+      service.setCharacteristic(this.platform.Characteristic.Name, name);
       service.getCharacteristic(this.platform.Characteristic.CurrentTemperature)
         .setProps({ minValue: -50, maxValue: 100 })
         .onGet(() => this.temperature(commandType));
@@ -107,7 +145,7 @@ export default class ErvAccessory extends BaseAccessory {
     this.startStatusPolling();
   }
 
-  protected get statusCommandTypes(): string[] {
+  get statusCommandTypes(): string[] {
     return [
       BaseAccessory.PowerCommandType,
       ...(this.hasFan ? [this.fanCommandType] : []),

@@ -11,9 +11,12 @@
     "declaration": false,
     "declarationMap": false,
     "sourceMap": true,
+    "rootDir": "src",
     "outDir": "dist",
+    "types": ["node"],
     "strict": true,
-    "esModuleInterop": true
+    "esModuleInterop": true,
+    "skipLibCheck": true
   },
   "include": [
     "src/"

@@ -2,7 +2,7 @@
   "name": "homebridge-panasonic-smart-app",
   "displayName": "Homebridge Panasonic Smart App Platform",
   "version": "2.1.2",
-  "description": "Homebridge platform plugin providing HomeKit support for the air conditioners, dehumidifiers and air purifiers in the Panasonic Smart App (Taiwan), with local LAN control.",
+  "description": "Homebridge platform plugin for the air conditioners, dehumidifiers, air purifiers and more in the Panasonic Smart App (Taiwan), over HomeKit and Matter (Beta), with local LAN control.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -46,25 +46,29 @@
     "homebridge-plugin",
     "homebridge-panasonic-smart-app",
     "homekit",
+    "matter",
     "panasonic",
     "ac",
     "air conditioner",
     "dehumidifier",
     "air purifier",
-    "panasonic smart App"
+    "panasonic smart App",
+    "supports-hap",
+    "supports-matter"
   ],
   "dependencies": {
     "@homebridge/plugin-ui-utils": "^1.0.3",
-    "axios": "^1.13.4"
+    "axios": "^1.13.4",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.14.0",
-    "@types/node": "^18.19.130",
+    "@types/node": "^22.20.8",
     "eslint": "^9.14.0",
-    "homebridge": "^1.11.1",
+    "homebridge": "^2.6.0",
     "rimraf": "^4.4.1",
     "ts-node": "^10.9.2",
-    "typescript": "^4.9.5",
-    "typescript-eslint": "^8.13.0"
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.79.0"
   }
 }

@@ -1,18 +1,62 @@
 import { Service, PlatformAccessory, CharacteristicValue } from 'homebridge';
 import PanasonicPlatform from '../platform';
 import BaseAccessory from './base';
-import { PanasonicAccessoryContext, SmartAppDeviceInfo } from '../types';
+import type SmartAppApi from '../smart-app';
+import { PanasonicAccessoryContext, SmartAppDevice, SmartAppDeviceInfo } from '../types';
 
-enum SmartSwitchCommandType {
+export enum SmartSwitchCommandType {
   // Set per circuit (addressed by its DeviceID); read back on DeviceID 1 alone.
   Power = '0x00',
   // Bitmask of the circuits that are on: bit 0 is circuit (DeviceID) 1.
   OperationState = '0x70',
 }
 
-interface Circuit {
+export interface Circuit {
   id: number;
   name: string;
+}
+
+/** The circuits of a smart switch, as listed in its `Devices`. */
+export function listCircuits(device: SmartAppDevice): Circuit[] {
+  const listed = (device?.Devices ?? [])
+    .filter((sub) => Number.isInteger(sub?.DeviceID) && sub.DeviceID > 0);
+  const nickName = device?.NickName || '智慧開關';
+  return listed.length > 0
+    ? listed.map((sub) => ({
+      id: sub.DeviceID,
+      name: sub.Name?.trim() || (listed.length > 1 ? `${nickName} ${sub.DeviceID}` : nickName),
+    }))
+    : [{ id: 1, name: nickName }];
+}
+
+function operationState(smartApp: SmartAppApi, device: SmartAppDevice): number | undefined {
+  const value = parseInt(
+    smartApp.getDeviceInfo(device, SmartSwitchCommandType.OperationState, ''), 10);
+  return Number.isFinite(value) ? value : undefined;
+}
+
+/** Whether a circuit is on, from the cached status. */
+export function isCircuitOn(smartApp: SmartAppApi, device: SmartAppDevice, id: number): boolean {
+  const state = operationState(smartApp, device);
+  if (state !== undefined) {
+    return (state & (1 << (id - 1))) !== 0;
+  }
+  // Without the bitmask, Power on DeviceID 1 is the first circuit's state.
+  return id === 1 && +smartApp.getDeviceInfo(device, SmartSwitchCommandType.Power, '0') === 1;
+}
+
+/**
+ * Reflects a sent circuit command in the cached bitmask, so the other circuits
+ * and the next read agree until the next poll confirms it.
+ */
+export function cacheCircuitState(
+  smartApp: SmartAppApi, device: SmartAppDevice, id: number, on: boolean) {
+  const state = operationState(smartApp, device);
+  if (state !== undefined) {
+    const bit = 1 << (id - 1);
+    smartApp.setDeviceInfo(
+      device, SmartSwitchCommandType.OperationState, String(on ? state | bit : state & ~bit));
+  }
 }
 
 /**
@@ -32,16 +76,7 @@ export default class SmartSwitchAccessory extends BaseAccessory {
   ) {
     super(platform, accessory);
 
-    const device = accessory.context.device;
-    const listed = (device?.Devices ?? [])
-      .filter((sub) => Number.isInteger(sub?.DeviceID) && sub.DeviceID > 0);
-    const nickName = device?.NickName || '智慧開關';
-    this.circuits = listed.length > 0
-      ? listed.map((sub) => ({
-        id: sub.DeviceID,
-        name: sub.Name?.trim() || (listed.length > 1 ? `${nickName} ${sub.DeviceID}` : nickName),
-      }))
-      : [{ id: 1, name: nickName }];
+    this.circuits = listCircuits(accessory.context.device);
 
     for (const circuit of this.circuits) {
       const subtype = 'Circuit_' + circuit.id;
@@ -63,7 +98,7 @@ export default class SmartSwitchAccessory extends BaseAccessory {
     this.startStatusPolling();
   }
 
-  protected get statusCommandTypes(): string[] {
+  get statusCommandTypes(): string[] {
     return [SmartSwitchCommandType.OperationState, SmartSwitchCommandType.Power];
   }
 
@@ -73,7 +108,7 @@ export default class SmartSwitchAccessory extends BaseAccessory {
 
   // The circuit bitmask is a cloud-side status; the local registers of a
   // multi-circuit switch can't be relied on to carry it.
-  protected get readsStatusLocally(): boolean {
+  get readsStatusLocally(): boolean {
     return this.circuits.length === 1;
   }
 
@@ -100,36 +135,18 @@ export default class SmartSwitchAccessory extends BaseAccessory {
     }
   }
 
-  private operationState(): number | undefined {
-    const raw = this.platform.smartApp.getDeviceInfo(
-      this.accessory.context.device, SmartSwitchCommandType.OperationState, '');
-    const value = parseInt(raw, 10);
-    return Number.isFinite(value) ? value : undefined;
-  }
-
   private isCircuitOn(id: number): boolean {
-    const state = this.operationState();
-    if (state !== undefined) {
-      return (state & (1 << (id - 1))) !== 0;
-    }
-    // Without the bitmask, Power on DeviceID 1 is the first circuit's state.
-    return id === 1 && this.getDeviceInfoNumber(SmartSwitchCommandType.Power) === 1;
+    return isCircuitOn(this.platform.smartApp, this.accessory.context.device, id);
   }
 
   private async setCircuit(circuit: Circuit, on: boolean) {
     this.platform.log.info(`Setting ${circuit.name} to ${on ? 'on' : 'off'}`);
 
     const sent = await this.sendCommandToDevice(
-      this.accessory.context.device, SmartSwitchCommandType.Power, on ? '1' : '0', circuit.id);
-
-    // Reflect the change in the cached bitmask so the other circuits and the
-    // next onGet agree until the next poll confirms it.
-    const state = this.operationState();
-    if (sent && state !== undefined) {
-      const bit = 1 << (circuit.id - 1);
-      this.platform.smartApp.setDeviceInfo(
-        this.accessory.context.device, SmartSwitchCommandType.OperationState,
-        String(on ? state | bit : state & ~bit));
+      SmartSwitchCommandType.Power, on ? '1' : '0', circuit.id);
+    if (sent) {
+      cacheCircuitState(
+        this.platform.smartApp, this.accessory.context.device, circuit.id, on);
     }
   }
 }

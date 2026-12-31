@@ -27,6 +27,13 @@ export default class PanasonicPlatformLogger {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  warn(...messages: any[]) {
+    for (let i = 0; i < messages.length; i++) {
+      this.logger.warn(messages[i]);
+    }
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   error(...messages: any[]) {
     for (let i = 0; i < messages.length; i++) {
       this.logger.error(messages[i]);

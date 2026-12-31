@@ -1,34 +1,23 @@
 import { CharacteristicValue, PlatformAccessory, Service } from 'homebridge';
 import PanasonicPlatform from '../platform';
-import {
-  DEVICE_STATUS_REFRESH_INTERVAL,
-  MAX_REFRESH_BACKOFF_INTERVALS,
-} from '../settings';
-import { SECONDS_BETWEEN_REQUEST } from '../const';
-import { TransientApiError } from '../exceptions';
-import { PanasonicAccessoryContext, SmartAppDevice, SmartAppDeviceInfo } from '../types';
+import DevicePoller, { DeviceSubscriber } from '../device-poller';
+import { PanasonicAccessoryContext, SmartAppDeviceInfo } from '../types';
 import {
   FanLevels,
-  fanLevelsFromCommand,
   fanLevelToPercent,
   isEnum,
-  normalizeCommandType,
+  LEGACY_FAN_LEVELS,
   percentToFanLevel,
+  resolveFanCommand,
 } from './command-helpers';
 
-// Fan speeds assumed when a device's CommandList doesn't describe them: the
-// enum of the first dehumidifier the plugin supported (0 auto, 1 fast,
-// 2 normal, 3 silent), slowest step first.
-const LEGACY_FAN_LEVELS: FanLevels = { auto: '0', steps: ['3', '2', '1'] };
-
 /**
- * Shared behaviour for all Panasonic accessories: accessory information,
- * cached-value helpers, command sending, and self-guarding status polling.
- * Only one poll per accessory is ever in flight, and polling backs off
- * exponentially while the device or the server keeps failing, so a slow
- * server can never pile up overlapping polls in the request queue.
+ * Shared behaviour for all Panasonic HomeKit accessories: accessory
+ * information, cached-value helpers and command sending. The status comes from
+ * the device's DevicePoller, which it shares with the device's Matter
+ * accessories, if any.
  */
-export default abstract class BaseAccessory {
+export default abstract class BaseAccessory implements DeviceSubscriber {
   // Power ('0x00') is common to every supported Smart App device type.
   protected static readonly PowerCommandType = '0x00';
 
@@ -37,17 +26,9 @@ export default abstract class BaseAccessory {
   protected fanCommandType = '0x0E';
   protected fanLevels: FanLevels = LEGACY_FAN_LEVELS;
 
-  // Used to stagger the polling of accessories created back-to-back during
-  // discovery, so they don't all enqueue their polls on the same tick.
-  private static _pollStartCounter = 0;
-
   protected services: Record<string, Service> = {};
 
-  private _startTimeout: NodeJS.Timeout | undefined;
-  private _refreshInterval: NodeJS.Timeout | undefined;
-  private _refreshInFlight = false;
-  private _consecutiveRefreshFailures = 0;
-  private _intervalsToSkip = 0;
+  private readonly poller: DevicePoller;
   private _markedNotResponding = false;
   private _localInfoApplied = false;
 
@@ -55,6 +36,8 @@ export default abstract class BaseAccessory {
     protected readonly platform: PanasonicPlatform,
     protected readonly accessory: PlatformAccessory<PanasonicAccessoryContext>,
   ) {
+    this.poller = this.platform.pollerFor(accessory.context.device);
+
     // Accessory Information
     // https://developers.homebridge.io/#/service/AccessoryInformation
     this.accessory.getService(this.platform.Service.AccessoryInformation)
@@ -109,7 +92,7 @@ export default abstract class BaseAccessory {
   }
 
   // Command types fetched by every status poll.
-  protected abstract get statusCommandTypes(): string[];
+  abstract get statusCommandTypes(): string[];
 
   // Service whose Active characteristic reflects the 'Not Responding' state.
   protected abstract get primaryService(): Service;
@@ -118,127 +101,43 @@ export default abstract class BaseAccessory {
   protected abstract onDeviceStatusUpdate(deviceStatus: SmartAppDeviceInfo): void;
 
   /**
-   * Fetches the device status once and starts the polling interval.
-   * Subclasses call this at the end of their constructor. The start is
-   * staggered per accessory so all intervals don't fire on the same tick.
+   * Fetches the device status once and keeps polling it. Subclasses call this
+   * at the end of their constructor.
    */
   protected startStatusPolling() {
-    const offset = BaseAccessory._pollStartCounter++ * SECONDS_BETWEEN_REQUEST * 1000;
-
-    this._startTimeout = setTimeout(() => {
-      this._startTimeout = undefined;
-      this.refreshDeviceStatus();
-
-      this._refreshInterval = setInterval(
-        this.refreshDeviceStatus.bind(this),
-        DEVICE_STATUS_REFRESH_INTERVAL,
-      );
-    }, offset);
+    this.poller.subscribe(this);
   }
 
-  /**
-   * Retrieves the device status from Smart App and updates its characteristics.
-   */
-  protected async refreshDeviceStatus() {
-    // Never overlap polls: if the previous one is still queued or running
-    // (slow server), this tick is a no-op instead of queueing another one.
-    if (this._refreshInFlight) {
-      this.platform.log.debug(
-        `Accessory: Skipping refresh for '${this.accessory.displayName}' `
-        + '- the previous refresh is still in progress.');
-      return;
+  /** Updates the characteristics from a device status (see DeviceSubscriber). */
+  onStatus(deviceStatus: SmartAppDeviceInfo) {
+    // Local discovery runs in the background, so the module's device.xml
+    // details may only become available a poll or two after startup.
+    this.applyLocalDeviceInformation();
+
+    // Reflect the power state on the primary service. Skipped when the
+    // response is missing the Power status - unless the accessory is
+    // currently marked Not Responding, where any real value must replace
+    // the error state or it would stick forever despite successful polls.
+    if (!this.reflectsPowerOnPrimaryService) {
+      // The subclass shows its state (and clears Not Responding) itself.
+      this._markedNotResponding = false;
+    } else if (deviceStatus[BaseAccessory.PowerCommandType] !== undefined
+      || this._markedNotResponding) {
+      this.primaryService.updateCharacteristic(
+        this.platform.Characteristic.Active,
+        this.getDeviceInfoNumber(BaseAccessory.PowerCommandType) === 1
+          ? this.platform.Characteristic.Active.ACTIVE
+          : this.platform.Characteristic.Active.INACTIVE);
+      this._markedNotResponding = false;
     }
 
-    if (this._intervalsToSkip > 0) {
-      this._intervalsToSkip--;
-      return;
-    }
-
-    this._refreshInFlight = true;
-    this.platform.log.debug(`Accessory: Refresh status for device '${this.accessory.displayName}'`);
-
-    try {
-      const deviceStatus = await this.platform.smartApp.fetchDeviceInfo(
-        this.accessory.context.device,
-        this.statusCommandTypes,
-        this.readsStatusLocally,
-      );
-
-      // null: the poll was dropped for a global reason (full queue,
-      // rate-limit pause, shutdown) - not this device's fault, so don't
-      // mark it Not Responding or back off its polling.
-      if (deviceStatus === null) {
-        return;
-      }
-
-      if (deviceStatus === undefined) {
-        this.onRefreshFailure();
-        return;
-      }
-
-      this._consecutiveRefreshFailures = 0;
-      this._intervalsToSkip = 0;
-
-      // Local discovery runs in the background, so the module's device.xml
-      // details may only become available a poll or two after startup.
-      this.applyLocalDeviceInformation();
-
-      // Reflect the power state on the primary service. Skipped when the
-      // response is missing the Power status - unless the accessory is
-      // currently marked Not Responding, where any real value must replace
-      // the error state or it would stick forever despite successful polls.
-      if (!this.reflectsPowerOnPrimaryService) {
-        // The subclass shows its state (and clears Not Responding) itself.
-        this._markedNotResponding = false;
-      } else if (deviceStatus[BaseAccessory.PowerCommandType] !== undefined
-        || this._markedNotResponding) {
-        this.primaryService.updateCharacteristic(
-          this.platform.Characteristic.Active,
-          this.getDeviceInfoNumber(BaseAccessory.PowerCommandType) === 1
-            ? this.platform.Characteristic.Active.ACTIVE
-            : this.platform.Characteristic.Active.INACTIVE);
-        this._markedNotResponding = false;
-      }
-
-      if (this.platform.log.debugMode) {
-        this.platform.log.debug(JSON.stringify(deviceStatus));
-      }
-      this.onDeviceStatusUpdate(deviceStatus);
-    } catch (error) {
-      if (error instanceof TransientApiError) {
-        this.platform.log.debug(error.message);
-        return;
-      }
-
-      this.platform.log.error('An error occurred while refreshing the device status. '
-        + 'Turn on debug mode for more information.');
-
-      // Only log if a Promise rejection reason was provided.
-      // Some errors are already logged at source.
-      if (error) {
-        this.platform.log.debug(error);
-      }
-
-      this.onRefreshFailure();
-    } finally {
-      this._refreshInFlight = false;
-    }
+    this.onDeviceStatusUpdate(deviceStatus);
   }
 
-  /**
-   * Marks the accessory 'Not Responding' in the Home app and backs off the
-   * polling exponentially (skip 1, 3, 7, ... intervals, capped) while the
-   * failures persist. The next successful refresh or command resets the backoff.
-   */
-  private onRefreshFailure() {
-    this._consecutiveRefreshFailures++;
-    this._intervalsToSkip = Math.min(
-      2 ** this._consecutiveRefreshFailures,
-      MAX_REFRESH_BACKOFF_INTERVALS,
-    ) - 1;
-
+  /** Marks the accessory 'Not Responding' (see DeviceSubscriber). */
+  onUnreachable(error: Error) {
     this._markedNotResponding = true;
-    this.showNotResponding(new Error('Exception occurred in refreshDeviceStatus()'));
+    this.showNotResponding(error);
   }
 
   /**
@@ -251,7 +150,7 @@ export default abstract class BaseAccessory {
   }
 
   /** Whether status polls may use the local (LAN) path when the module is reachable. */
-  protected get readsStatusLocally(): boolean {
+  get readsStatusLocally(): boolean {
     return true;
   }
 
@@ -287,57 +186,19 @@ export default abstract class BaseAccessory {
     return defaultValue;
   }
 
-  /**
-   * Sends a command through the priority queue. Returns whether it succeeded.
-   * A success proves the device is reachable, so the poll backoff is reset;
-   * a failure schedules a refresh to correct the optimistic HomeKit update.
-   */
-  protected async sendCommandToDevice(
-    device: SmartAppDevice,
+  /** Sends a command to the device; returns whether it succeeded (see DevicePoller). */
+  protected sendCommandToDevice(
     command: string,
     value: string,
     subDeviceId?: number,
   ): Promise<boolean> {
-    try {
-      // Only send non-empty payloads to prevent a '500 Internal Server Error'
-      this.platform.log.debug(
-        `Sending command '${command}' with value '${value}' `
-        + `to device '${this.accessory.displayName}'`);
-
-      await this.platform.smartApp.doCommand(device, command, value, subDeviceId);
-
-      this._consecutiveRefreshFailures = 0;
-      this._intervalsToSkip = 0;
-      return true;
-
-    } catch (error) {
-      if (error instanceof TransientApiError) {
-        this.platform.log.debug(error.message);
-        return false;
-      }
-
-      this.platform.log.error('An error occurred while sending a device update. '
-        + 'Turn on debug mode for more information.');
-
-      // Only log if a Promise rejection reason was provided.
-      // Some errors are already logged at source.
-      if (error) {
-        this.platform.log.debug(error);
-      }
-
-      // The setter already updated HomeKit optimistically - re-sync from
-      // the device so the UI doesn't keep showing a state that never applied.
-      this._intervalsToSkip = 0;
-      this.refreshDeviceStatus();
-      return false;
-    }
+    return this.poller.sendCommand(this, command, value, subDeviceId);
   }
 
   async setActive(value: CharacteristicValue) {
     this.platform.log.debug(`Accessory: setActive() for device '${this.accessory.displayName}'`);
 
-    this.sendCommandToDevice(
-      this.accessory.context.device, BaseAccessory.PowerCommandType,
+    this.sendCommandToDevice(BaseAccessory.PowerCommandType,
       value === this.platform.Characteristic.Active.ACTIVE ? '1' : '0');
 
     this.primaryService.updateCharacteristic(this.platform.Characteristic.Active, value);
@@ -358,20 +219,13 @@ export default abstract class BaseAccessory {
    * device has a fan speed at all.
    */
   protected useFanCommand(candidates: string[], fallback?: string): boolean {
-    for (const candidate of candidates) {
-      const levels = fanLevelsFromCommand(
-        this.platform.smartApp.getCommandList(this.accessory.context.device, candidate));
-      if (levels !== undefined) {
-        this.fanCommandType = normalizeCommandType(candidate);
-        this.fanLevels = levels;
-        return true;
-      }
-    }
-    if (fallback === undefined) {
+    const fan = resolveFanCommand(
+      this.platform.smartApp, this.accessory.context.device, candidates, fallback);
+    if (fan === undefined) {
       return false;
     }
-    this.fanCommandType = normalizeCommandType(fallback);
-    this.fanLevels = LEGACY_FAN_LEVELS;
+    this.fanCommandType = fan.commandType;
+    this.fanLevels = fan.levels;
     return true;
   }
 
@@ -394,7 +248,7 @@ export default abstract class BaseAccessory {
     const level = percent > 0
       ? percentToFanLevel(this.fanLevels, percent)
       : this.fanLevels.auto ?? this.fanLevels.steps[0];
-    this.sendCommandToDevice(this.accessory.context.device, this.fanCommandType, level);
+    this.sendCommandToDevice(this.fanCommandType, level);
     return fanLevelToPercent(this.fanLevels, level) ?? 0;
   }
 
@@ -447,7 +301,7 @@ export default abstract class BaseAccessory {
             `Setting ${this.accessory.displayName} ${name} to ${on ? 'on' : 'off'}`);
 
           if (on) {
-            this.sendCommandToDevice(this.accessory.context.device, commandType, value);
+            this.sendCommandToDevice(commandType, value);
             this.updateModeSwitches(commandType, +value);
           } else {
             this.updateModeSwitches(commandType);
@@ -494,8 +348,7 @@ export default abstract class BaseAccessory {
         this.platform.log.debug(
           `Accessory: set '${name}' for device '${this.accessory.displayName}'`);
 
-        this.sendCommandToDevice(
-          this.accessory.context.device, commandType, value ? onValue : offValue);
+        this.sendCommandToDevice(commandType, value ? onValue : offValue);
 
         service.getCharacteristic(this.platform.Characteristic.On).updateValue(value);
       })
@@ -508,15 +361,8 @@ export default abstract class BaseAccessory {
     return service;
   }
 
-  // Stops the background status polling (called on shutdown or when the device is removed).
+  // Stops the status updates (called on shutdown or when the device is removed).
   dispose() {
-    if (this._startTimeout) {
-      clearTimeout(this._startTimeout);
-      this._startTimeout = undefined;
-    }
-    if (this._refreshInterval) {
-      clearInterval(this._refreshInterval);
-      this._refreshInterval = undefined;
-    }
+    this.poller.unsubscribe(this);
   }
 }

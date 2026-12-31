@@ -168,7 +168,7 @@ export default class DehumidifierAccessory extends BaseAccessory {
     this.startStatusPolling();
   }
 
-  protected get statusCommandTypes(): string[] {
+  get statusCommandTypes(): string[] {
     return [
       DehumidifierCommandType.Power,
       DehumidifierCommandType.Mode,
@@ -256,8 +256,7 @@ export default class DehumidifierAccessory extends BaseAccessory {
 
     const threshold:number = (Math.round(Math.min(Math.max(+value, 40), 70) / 5) * 5) - 40;
 
-    this.sendCommandToDevice(
-      this.accessory.context.device, DehumidifierCommandType.TargetHumidity, threshold.toString());
+    this.sendCommandToDevice(DehumidifierCommandType.TargetHumidity, threshold.toString());
 
     this.services['HumidifierDehumidifier']
       .getCharacteristic(this.platform.Characteristic.RelativeHumidityDehumidifierThreshold)

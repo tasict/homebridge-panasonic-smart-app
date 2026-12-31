@@ -100,7 +100,7 @@ export default class LaundryAccessory extends BaseAccessory {
     this.startStatusPolling();
   }
 
-  protected get statusCommandTypes(): string[] {
+  get statusCommandTypes(): string[] {
     return this.status ? [this.status.commandType] : [];
   }
 

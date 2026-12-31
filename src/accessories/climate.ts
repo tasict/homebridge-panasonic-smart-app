@@ -3,7 +3,7 @@ import PanasonicPlatform from '../platform';
 import BaseAccessory from './base';
 import { PanasonicAccessoryContext, SmartAppDeviceInfo } from '../types';
 
-enum ClimateCommandType {
+export enum ClimateCommandType {
   Power = '0x00',
   Mode = '0x01',
   CurrentTemperature = '0x04',
@@ -26,7 +26,7 @@ enum ClimateCommandType {
   PM25 = '0x37',
 }
 
-enum ClimateMode {
+export enum ClimateMode {
   Off = -1,
   Cool = 0,
   Dry = 1,
@@ -105,7 +105,7 @@ export default class ClimateAccessory extends BaseAccessory {
     this.startStatusPolling();
   }
 
-  protected get statusCommandTypes(): string[] {
+  get statusCommandTypes(): string[] {
     return [
       ClimateCommandType.Power,
       ClimateCommandType.Mode,
@@ -246,8 +246,7 @@ export default class ClimateAccessory extends BaseAccessory {
 
     const threshold:number = +value;
 
-    this.sendCommandToDevice(
-      this.accessory.context.device, ClimateCommandType.TargetTemperature, threshold.toString());
+    this.sendCommandToDevice(ClimateCommandType.TargetTemperature, threshold.toString());
 
     this.services['Climate']
       .getCharacteristic(this.platform.Characteristic.CoolingThresholdTemperature)
@@ -261,8 +260,7 @@ export default class ClimateAccessory extends BaseAccessory {
 
     const threshold:number = +value;
 
-    this.sendCommandToDevice(
-      this.accessory.context.device, ClimateCommandType.TargetTemperature, threshold.toString());
+    this.sendCommandToDevice(ClimateCommandType.TargetTemperature, threshold.toString());
 
     this.services['Climate']
       .getCharacteristic(this.platform.Characteristic.HeatingThresholdTemperature)
@@ -295,8 +293,7 @@ export default class ClimateAccessory extends BaseAccessory {
     }
 
 
-    this.sendCommandToDevice(
-      this.accessory.context.device, ClimateCommandType.Mode, mode.toString());
+    this.sendCommandToDevice(ClimateCommandType.Mode, mode.toString());
 
     this.services['Climate'].getCharacteristic(this.platform.Characteristic.TargetHeaterCoolerState)
       .updateValue(value);

@@ -18,6 +18,12 @@ export interface PanasonicPlatformConfig extends PlatformConfig {
   // Anything not listed here is included by default, so existing setups keep
   // all their devices.
   excludedDevices?: string[];
+  // GWIDs published over Matter instead of HomeKit (custom UI). Only takes
+  // effect while Matter is enabled on the plugin's bridge.
+  matterDevices?: string[];
+  // GWIDs published over both, so a device can be set up again in the Matter
+  // home before its HomeKit accessory goes (custom UI). Wins over matterDevices.
+  matterMigrationDevices?: string[];
 }
 
 export interface LocalDeviceOverride {

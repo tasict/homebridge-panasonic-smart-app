@@ -4,6 +4,7 @@ import {
   Characteristic,
   DynamicPlatformPlugin,
   Logger,
+  MatterAccessory,
   PlatformAccessory,
   PlatformConfig,
   Service,
@@ -15,12 +16,22 @@ import AirPurifierAccessory from './accessories/airpurifier';
 import ErvAccessory from './accessories/erv';
 import SmartSwitchAccessory from './accessories/smart-switch';
 import LaundryAccessory, { resolveLaundryStatus } from './accessories/laundry';
+import BaseMatterAccessory from './accessories/matter/base';
+import ClimateMatterAccessory from './accessories/matter/climate';
+import AirPurifierMatterAccessory from './accessories/matter/airpurifier';
+import ErvMatterAccessory from './accessories/matter/erv';
+import SmartSwitchMatterAccessory from './accessories/matter/smart-switch';
+import LaundryMatterAccessory from './accessories/matter/laundry';
+import DevicePoller from './device-poller';
 
 import PanasonicPlatformLogger from './logger';
 import { PanasonicAccessoryContext, PanasonicPlatformConfig, SmartAppDevice } from './types';
 import {
   DISCOVERY_RETRY_DELAY,
   LOGIN_RETRY_DELAY,
+  MATTER_MIN_HOMEBRIDGE_VERSION,
+  MATTER_REGISTER_ATTEMPTS,
+  MATTER_REGISTER_RETRY_DELAY,
   MAX_NO_OF_FAILED_LOGIN_ATTEMPTS,
   PLATFORM_NAME,
   PLUGIN_NAME,
@@ -37,6 +48,8 @@ enum SupportDeviceType {
   SmartSwitch = '17',
 }
 
+// Where a device is published.
+type Protocol = 'hap' | 'both' | 'matter';
 
 /**
  * Panasonic Smart App Platform Plugin for Homebridge
@@ -51,6 +64,15 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
 
   // Active accessory handlers, keyed by accessory UUID, so we can stop their polling.
   private readonly handlers = new Map<string, { dispose(): void }>();
+
+  // One status poller per device, keyed by GWID, shared by its accessories.
+  private readonly pollers = new Map<string, DevicePoller>();
+
+  // Matter (Homebridge 2 with Matter enabled on this plugin's bridge only):
+  // cached accessories by UUID, and the active handlers by GWID.
+  private matterEnabled = false;
+  private readonly matterAccessories = new Map<string, MatterAccessory>();
+  private readonly matterHandlers = new Map<string, BaseMatterAccessory>();
 
   // Pending login or device-discovery retry (they never overlap).
   private _retryTimeout: NodeJS.Timeout | undefined;
@@ -72,7 +94,7 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
   constructor(
     homebridgeLogger: Logger,
     config: PlatformConfig,
-    private readonly api: API,
+    public readonly api: API,
   ) {
     this.platformConfig = config as PanasonicPlatformConfig;
 
@@ -105,10 +127,13 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
       this.smartApp.dispose();
       this.handlers.forEach(handler => handler.dispose());
       this.handlers.clear();
+      this.matterHandlers.forEach(handler => handler.dispose());
+      this.matterHandlers.clear();
     });
   }
 
   async configurePlugin() {
+    this.matterEnabled = this.detectMatter();
     await this.loginAndDiscoverDevices();
   }
 
@@ -164,7 +189,7 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
    * This function is invoked when Homebridge restores cached accessories from disk at startup.
    * It should be used to set up event handlers for characteristics and update respective values.
    */
-  configureAccessory(accessory: PlatformAccessory<PanasonicAccessoryContext>) {
+  configureAccessory(accessory: PlatformAccessory) {
     this.log.info(`Loading accessory '${accessory.displayName}' from cache.`);
 
     /**
@@ -174,7 +199,61 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
      * But we need to add the restored accessory to the
      * accessories cache so we can access it during that process.
      */
-    this.accessories.push(accessory);
+    this.accessories.push(accessory as PlatformAccessory<PanasonicAccessoryContext>);
+  }
+
+  /** Homebridge 2: called for every cached Matter accessory, before launching finishes. */
+  configureMatterAccessory(accessory: MatterAccessory) {
+    this.matterAccessories.set(accessory.UUID, accessory);
+  }
+
+  /** The device's status poller, shared by its HomeKit and Matter accessories. */
+  pollerFor(device: SmartAppDevice): DevicePoller {
+    let poller = this.pollers.get(device.GWID);
+    if (poller === undefined) {
+      poller = new DevicePoller(this, device);
+      this.pollers.set(device.GWID, poller);
+    }
+    poller.device = device;
+    return poller;
+  }
+
+  /**
+   * Whether this plugin's bridge can publish Matter accessories. Older
+   * Homebridge versions with Matter report the plugin's own state updates back
+   * to it as controller commands, and have no air quality readings.
+   */
+  private detectMatter(): boolean {
+    const enabled = this.api.versionGreaterOrEqual?.(MATTER_MIN_HOMEBRIDGE_VERSION) === true
+      && this.api.isMatterAvailable?.() === true
+      && this.api.isMatterEnabled?.() === true
+      && this.api.matter !== undefined;
+
+    if (!enabled && (this.configuredGwids('matterDevices').size > 0
+      || this.configuredGwids('matterMigrationDevices').size > 0)) {
+      this.log.warn('Some devices are set to Matter, but Matter is not enabled on this bridge '
+        + `(it needs Homebridge ${MATTER_MIN_HOMEBRIDGE_VERSION} or later) - publishing them `
+        + 'over HomeKit instead. See the Matter section of the plugin settings.');
+    }
+    return enabled;
+  }
+
+  /** Where the settings want a device published, as far as that is possible. */
+  private resolveProtocol(device: SmartAppDevice): Protocol {
+    const gwid = device.GWID.toUpperCase();
+    // Both wins: it is the safe one of the two.
+    const wanted: Protocol = this.configuredGwids('matterMigrationDevices').has(gwid) ? 'both'
+      : this.configuredGwids('matterDevices').has(gwid) ? 'matter' : 'hap';
+
+    if (wanted === 'hap' || !this.matterEnabled) {
+      return 'hap';
+    }
+    if (!this.isMatterDevice(device.DeviceType)) {
+      this.log.warn(`'${device.NickName}' is set to Matter, but Homebridge has no Matter type `
+        + 'for this kind of appliance - publishing it over HomeKit.');
+      return 'hap';
+    }
+    return wanted;
   }
 
   isSupportedDevice(deviceType: string): boolean {
@@ -195,6 +274,11 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
 
     return false;
 
+  }
+
+  /** Whether Homebridge has a Matter type that fits the device; it has none for dehumidifiers. */
+  isMatterDevice(deviceType: string): boolean {
+    return this.isSupportedDevice(deviceType) && deviceType !== SupportDeviceType.Dehumidifier;
   }
 
   /**
@@ -226,7 +310,11 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
       this.smartApp.discoverLocalDevices().catch(error => this.log.debug(error));
 
       // Devices the user excluded via the custom UI (by GWID).
-      const excludedGwids = this.getExcludedGwids();
+      const excludedGwids = this.configuredGwids('excludedDevices');
+
+      // Devices to publish over Matter, and those of them that then leave HomeKit.
+      const matterDevices: SmartAppDevice[] = [];
+      const matterOnlyDevices: SmartAppDevice[] = [];
 
       // Loop over the discovered (indoor) devices and register each
       // one if it has not been registered before.
@@ -257,45 +345,32 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
           continue;
         }
 
-        // Generate a unique id for the accessory.
-        // This should be generated from something globally unique,
-        // but constant, for example, the device serial number or MAC address
-        const uuid = this.api.hap.uuid.generate(device.GWID);
-
-        // Check if an accessory with the same uuid has already been registered and restored from
-        // the cached devices we stored in the `configureAccessory` method above.
-        const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid);
-
-        if (existingAccessory !== undefined) {
-          // The accessory already exists
-          this.log.info(`Restoring accessory '${existingAccessory.displayName}' `
-            + `(${device.GWID}) from cache.`);
-
-          // If you need to update the accessory.context then you should run
-          // `api.updatePlatformAccessories`. eg.:
-          existingAccessory.context.device = device;
-          this.api.updatePlatformAccessories([existingAccessory]);
-
-          // Create the accessory handler for the restored accessory
-
-          this.createPanasonicAccessory(device.DeviceType, this, existingAccessory);
-
+        const protocol = this.resolveProtocol(device);
+        if (protocol !== 'hap') {
+          matterDevices.push(device);
+        }
+        if (protocol === 'matter') {
+          matterOnlyDevices.push(device);
         } else {
-          this.log.info(`Adding accessory '${device.NickName}' (${device.GWID}).`);
-          // The accessory does not yet exist, so we need to create it
-          const accessory = new this.api.platformAccessory<PanasonicAccessoryContext>(
-            device.NickName, uuid);
+          this.publishToHomeKit(device);
+        }
+      }
 
-          // Store a copy of the device object in the `accessory.context` property,
-          // which can be used to store any data about the accessory you may need.
-          accessory.context.device = device;
+      const publishedGwids = await this.publishToMatter(matterDevices);
 
-          // Create the accessory handler for the newly create accessory
-          // this is imported from `platformAccessory.ts`
-          this.createPanasonicAccessory(device.DeviceType, this, accessory);
-
-          // Link the accessory to your platform
-          this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      // A device leaves HomeKit only once it really is on Matter.
+      for (const device of matterOnlyDevices) {
+        if (!publishedGwids.has(device.GWID)) {
+          this.log.warn(`Keeping '${device.NickName}' (${device.GWID}) on HomeKit, `
+            + 'because it could not be published over Matter.');
+          this.publishToHomeKit(device);
+          continue;
+        }
+        const accessory = this.homeKitAccessory(device);
+        if (accessory !== undefined) {
+          this.log.info(`Removing HomeKit accessory '${accessory.displayName}' `
+            + `(${device.GWID}) - it is now published over Matter.`);
+          this.removeAccessory(accessory);
         }
       }
 
@@ -313,6 +388,8 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
         this.removeAccessory(accessory);
       }
 
+      await this.removeUnwantedMatterAccessories(excludedGwids, publishedGwids);
+
       // At this point, we set up all devices from Smart App, but we did not unregister
       // cached devices that do not exist on the Smart App account anymore.
       // Guard: if the server returned an empty device list (e.g. a temporary
@@ -326,15 +403,18 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
         return;
       }
 
-      const isOnAccount = (
-        devices: SmartAppDevice[],
-        accessory: PlatformAccessory<PanasonicAccessoryContext>,
-      ) => devices.some(device => device.GWID === accessory.context.device?.GWID);
+      const isOnAccount = (devices: SmartAppDevice[], gwid: unknown) =>
+        devices.some(device => device.GWID === gwid);
 
       let staleAccessories = this.accessories.filter(
-        accessory => accessory.context.device && !isOnAccount(smartAppDevices, accessory));
+        accessory => accessory.context.device
+          && !isOnAccount(smartAppDevices, accessory.context.device.GWID));
+      let staleMatterAccessories = this.matterEnabled
+        ? [...this.matterAccessories.values()].filter(
+          accessory => !isOnAccount(smartAppDevices, accessory.context.gwid))
+        : [];
 
-      if (staleAccessories.length > 0) {
+      if (staleAccessories.length > 0 || staleMatterAccessories.length > 0) {
         // A transiently incomplete device list must not unregister accessories
         // (the user would lose their HomeKit room assignments and automations),
         // so confirm the absence with a second fetch before removing anything.
@@ -347,7 +427,9 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
         }
 
         staleAccessories = staleAccessories.filter(
-          accessory => !isOnAccount(confirmedDevices, accessory));
+          accessory => !isOnAccount(confirmedDevices, accessory.context.device.GWID));
+        staleMatterAccessories = staleMatterAccessories.filter(
+          accessory => !isOnAccount(confirmedDevices, accessory.context.gwid));
       }
 
       for (const cachedAccessory of staleAccessories) {
@@ -358,17 +440,182 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
 
         this.removeAccessory(cachedAccessory);
       }
+
+      await this.removeMatterAccessories(staleMatterAccessories,
+        'its device does not exist on the Smart App account (anymore?)');
     } catch (error) {
       this.log.error(error);
     }
   }
 
-  /** GWIDs (upper-cased) the user excluded from HomeKit via the custom UI. */
-  private getExcludedGwids(): Set<string> {
-    const excluded = Array.isArray(this.platformConfig.excludedDevices)
-      ? this.platformConfig.excludedDevices : [];
+  private homeKitAccessory(
+    device: SmartAppDevice): PlatformAccessory<PanasonicAccessoryContext> | undefined {
+    const uuid = this.api.hap.uuid.generate(device.GWID);
+    return this.accessories.find(accessory => accessory.UUID === uuid);
+  }
+
+  /** Registers the device's HomeKit accessory, or restores it from the cache. */
+  private publishToHomeKit(device: SmartAppDevice) {
+    // Generate a unique id for the accessory.
+    // This should be generated from something globally unique,
+    // but constant, for example, the device serial number or MAC address
+    const uuid = this.api.hap.uuid.generate(device.GWID);
+
+    // Check if an accessory with the same uuid has already been registered and restored from
+    // the cached devices we stored in the `configureAccessory` method above.
+    const existingAccessory = this.homeKitAccessory(device);
+
+    if (existingAccessory !== undefined) {
+      // The accessory already exists
+      this.log.info(`Restoring accessory '${existingAccessory.displayName}' `
+        + `(${device.GWID}) from cache.`);
+
+      // If you need to update the accessory.context then you should run
+      // `api.updatePlatformAccessories`. eg.:
+      existingAccessory.context.device = device;
+      this.api.updatePlatformAccessories([existingAccessory]);
+
+      // Create the accessory handler for the restored accessory
+      this.createPanasonicAccessory(device.DeviceType, this, existingAccessory);
+
+    } else {
+      this.log.info(`Adding accessory '${device.NickName}' (${device.GWID}).`);
+      // The accessory does not yet exist, so we need to create it
+      const accessory = new this.api.platformAccessory<PanasonicAccessoryContext>(
+        device.NickName, uuid);
+
+      // Store a copy of the device object in the `accessory.context` property,
+      // which can be used to store any data about the accessory you may need.
+      accessory.context.device = device;
+
+      // Create the accessory handler for the newly create accessory
+      // this is imported from `platformAccessory.ts`
+      this.createPanasonicAccessory(device.DeviceType, this, accessory);
+
+      // Link the accessory to your platform
+      this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+    }
+  }
+
+  /**
+   * Registers the devices' Matter accessories and returns the GWIDs of those
+   * that are published. Homebridge restores no handlers from its cache, so
+   * every accessory is registered again on each launch (its pairing and last
+   * known state survive).
+   */
+  private async publishToMatter(devices: SmartAppDevice[]): Promise<Set<string>> {
+    const handlers: BaseMatterAccessory[] = [];
+    for (const device of devices) {
+      try {
+        const handler = this.createMatterAccessory(device);
+        if (handler !== undefined) {
+          this.matterHandlers.get(device.GWID)?.dispose();
+          this.matterHandlers.set(device.GWID, handler);
+          handlers.push(handler);
+        }
+      } catch (error) {
+        this.log.error(`Could not set up '${device.NickName}' (${device.GWID}) `
+          + `for Matter: ${error}`);
+      }
+    }
+
+    const published = new Set<string>();
+    if (handlers.length === 0 || !await this.registerMatterAccessories(handlers)) {
+      return published;
+    }
+
+    for (const handler of handlers) {
+      // Homebridge logs an accessory it refuses without telling the plugin.
+      const [main] = handler.accessories;
+      const [cluster] = Object.keys(main.clusters ?? {});
+      if (await this.api.matter!.getAccessoryState(main.UUID, cluster) === undefined) {
+        continue;
+      }
+      handler.start();
+      published.add(handler.device.GWID);
+      this.log.info(`${this.matterAccessories.has(main.UUID) ? 'Restored' : 'Added'} `
+        + `'${handler.device.NickName}' (${handler.device.GWID}) over Matter.`);
+    }
+    return published;
+  }
+
+  /** Registers the accessories; false if the bridge's Matter server isn't available. */
+  private async registerMatterAccessories(handlers: BaseMatterAccessory[]): Promise<boolean> {
+    const accessories = handlers.flatMap(handler => handler.accessories);
+
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.api.matter!.registerPlatformAccessories(
+          PLUGIN_NAME, PLATFORM_NAME, accessories);
+        return true;
+      } catch (error) {
+        // The server can still be starting right after the launch.
+        if (attempt >= MATTER_REGISTER_ATTEMPTS) {
+          this.log.error(`Could not register the Matter accessories: ${error}`);
+          return false;
+        }
+        this.log.debug(`Matter registration attempt ${attempt} failed, retrying: ${error}`);
+        await new Promise(resolve => setTimeout(resolve, MATTER_REGISTER_RETRY_DELAY));
+      }
+    }
+  }
+
+  /**
+   * Removes the cached Matter accessories the settings no longer ask for, and
+   * those of a published device that its model no longer offers (e.g. a
+   * circuit or mode that is gone).
+   */
+  private async removeUnwantedMatterAccessories(
+    excludedGwids: Set<string>, publishedGwids: Set<string>) {
+    if (!this.matterEnabled) {
+      return;
+    }
+    const wantedGwids = new Set([
+      ...this.configuredGwids('matterDevices'),
+      ...this.configuredGwids('matterMigrationDevices'),
+    ]);
+
+    for (const accessory of [...this.matterAccessories.values()]) {
+      const gwid = String(accessory.context.gwid);
+      const handler = publishedGwids.has(gwid) ? this.matterHandlers.get(gwid) : undefined;
+
+      let reason: string | undefined;
+      if (excludedGwids.has(gwid.toUpperCase())) {
+        reason = 'its device is excluded in the settings';
+      } else if (!wantedGwids.has(gwid.toUpperCase())) {
+        reason = 'its device is published over HomeKit only';
+      } else if (handler !== undefined
+        // Without a CommandList the model's features are unknown, not gone.
+        && this.smartApp.getCommands(handler.device).length > 0
+        && !handler.accessories.some(({ UUID }) => UUID === accessory.UUID)) {
+        reason = 'its device no longer offers it';
+      }
+
+      if (reason !== undefined) {
+        await this.removeMatterAccessories([accessory], reason);
+      }
+    }
+  }
+
+  private async removeMatterAccessories(accessories: MatterAccessory[], reason: string) {
+    for (const accessory of accessories) {
+      this.log.info(`Removing Matter accessory '${accessory.displayName}' - ${reason}.`);
+      this.matterAccessories.delete(accessory.UUID);
+      try {
+        await this.api.matter!.unregisterPlatformAccessories(
+          PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      } catch (error) {
+        this.log.error(`Could not remove Matter accessory '${accessory.displayName}': ${error}`);
+      }
+    }
+  }
+
+  /** GWIDs (upper-cased) in one of the settings' device lists, which the custom UI manages. */
+  private configuredGwids(
+    list: 'excludedDevices' | 'matterDevices' | 'matterMigrationDevices'): Set<string> {
+    const gwids = this.platformConfig[list];
     return new Set(
-      excluded
+      (Array.isArray(gwids) ? gwids : [])
         .filter((gwid): gwid is string => typeof gwid === 'string')
         .map(gwid => gwid.toUpperCase()),
     );
@@ -384,6 +631,26 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
     const index = this.accessories.indexOf(accessory);
     if (index !== -1) {
       this.accessories.splice(index, 1);
+    }
+  }
+
+  /** The device's Matter accessories, or undefined if Matter has no type for it. */
+  private createMatterAccessory(device: SmartAppDevice): BaseMatterAccessory | undefined {
+    switch (device.DeviceType) {
+      case SupportDeviceType.Climate:
+        return new ClimateMatterAccessory(this, device);
+      case SupportDeviceType.AirPurifier:
+        return new AirPurifierMatterAccessory(this, device);
+      case SupportDeviceType.HeatExchanger:
+        return new ErvMatterAccessory(this, device);
+      case SupportDeviceType.SmartSwitch:
+        return new SmartSwitchMatterAccessory(this, device);
+      case SupportDeviceType.WashMachine:
+      case SupportDeviceType.Dryer:
+        return new LaundryMatterAccessory(
+          this, device, device.DeviceType === SupportDeviceType.Dryer);
+      default:
+        return undefined;
     }
   }
 
