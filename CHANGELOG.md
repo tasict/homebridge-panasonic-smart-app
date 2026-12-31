@@ -4,6 +4,16 @@ All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and the format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.2.1] - 2026-12-31
+
+### Fixed
+- Air conditioners in HomeKit: the target temperature now follows the unit when it is changed with
+  the remote, the Panasonic Smart App or Matter. Before, HomeKit kept showing the temperature last
+  set in HomeKit. If a change can't be sent to the unit, it goes back to the real one.
+- In Auto, moving one end of the temperature range could be undone at once by the other end. Both
+  ends now show the unit's single target temperature, and moving either one sets it.
+- The heating temperature is set in whole degrees, like the cooling one: that is what the unit takes.
+
 ## [2.2.0] - 2026-12-31
 
 ### Added
