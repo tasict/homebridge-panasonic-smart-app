@@ -161,7 +161,9 @@ Good to know:
 
 ## Troubleshooting
 
-- If you have any issues with this plugin, enable the debug mode in the settings (and restart the plugin). This will print additional information to the log. If this doesn't help you resolve the issue, feel free to create a [GitHub issue](https://github.com/tasict/homebridge-panasonic-smart-app/issues) and attach the available debugging information.
+- If you have any issues with this plugin, enable the debug mode in the settings (and restart the plugin). This will print additional information to the log. If this doesn't help you resolve the issue, feel free to create a [GitHub issue](https://github.com/tasict/homebridge-panasonic-smart-app/issues) and attach the available debugging information. Your password, session and location are left out of the log since version 2.2.2; don't post a log of an earlier version.
+
+- A device that shows *No Response* in the Home app could not be read twice in a row: it is switched off at the mains, out of reach of the Wi-Fi, or the Panasonic server can't be reached. It comes back by itself within about a minute of responding again.
 
 - If you run into login errors despite using the correct login details, make sure you accepted the latest terms and conditions after logging into the Smart App app.
 

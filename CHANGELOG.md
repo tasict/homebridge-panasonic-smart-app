@@ -4,6 +4,42 @@ All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and the format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.2.2] - 2026-12-31
+
+### Security
+- The debug log contained the account's email and password (when a login failed), the session tokens
+  and the location of the devices. All of that is now left out. **If you posted a debug log of an
+  earlier version, remove it and change your Smart App password.**
+- `axios` is updated to a version without known vulnerabilities.
+
+### Fixed
+- **Dehumidifiers:** setting the target humidity sent the wrong value for everything but 40%, e.g. 65%
+  for 45%.
+- **State in HomeKit:** the mode and activity of an air conditioner and the activity of a dehumidifier
+  only changed when the Home app asked for them, so automations could miss them. They now follow the
+  device with every status, about once a minute.
+- A change made in HomeKit could jump back for up to a minute when it crossed a status that was still
+  being read. HomeKit and Matter now wait for the result of all changes on their way.
+- Switching off the active mode of a dehumidifier or heat exchanger left its switch off although the
+  mode was still active.
+- **After a restart of Homebridge** devices were shown as off, and washers as not done, until their
+  first status was read, which could trigger automations. They now keep their last known state.
+- Names given to switches and sensors in the Home app are no longer reset when Homebridge restarts.
+- **Devices that are offline** now show *No Response* in the Home app, after two failed readings in a
+  row. Before, they looked fine and kept showing their last state. They are read again every minute,
+  no longer at ever longer intervals, so they are back soon after they respond.
+- **Local control:** when a Wi-Fi module broke off in the middle of a reply, its device was not updated
+  any more until Homebridge was restarted.
+- Local control now finds devices with its network scan when a VPN is the first network interface of
+  the computer Homebridge runs on.
+- **When Homebridge starts without an internet connection**, e.g. after a power cut, it keeps trying to
+  log in instead of giving up after half an hour.
+- When the session has expired, a command is sent again after logging in instead of being lost.
+- One device that can't be set up no longer keeps the ones after it from starting.
+- Air purifiers and heat exchangers in *Auto* no longer show a fan speed of 0%.
+- **Settings screen:** a connection problem or the rate limit is no longer reported as a wrong
+  password, and devices are loaded for the right account after changing the email address.
+
 ## [2.2.1] - 2026-12-31
 
 ### Fixed
