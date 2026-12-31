@@ -130,7 +130,17 @@ export class TaiSeiaClient {
           data += chunk;
         });
         res.on('end', () => resolve(data));
+        // The module closed the connection halfway through its reply: without
+        // this the request, and the device's polling with it, would hang.
+        res.on('error', reject);
       });
+      // `timeout` only limits the silence between two packets.
+      const deadline = setTimeout(() => {
+        const error = new Error(`Local request to ${this.host} took too long`);
+        reject(error);
+        req.destroy(error);
+      }, LOCAL_REQUEST_TIMEOUT * 2);
+      req.on('close', () => clearTimeout(deadline));
       req.on('error', reject);
       req.on('timeout', () => {
         req.destroy(new Error(`Local request to ${this.host} timed out`));

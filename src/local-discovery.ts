@@ -169,6 +169,10 @@ export function localSubnetHosts(log: PanasonicPlatformLogger): string[] {
           hosts.push(intToIp(addr));
         }
       }
+      if (hosts.length === 0) {
+        // A point-to-point interface, e.g. a VPN's.
+        continue;
+      }
       log.debug(`Local discovery: scanning ${hosts.length} hosts on ${info.address}`);
       return hosts;
     }
