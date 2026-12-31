@@ -1,4 +1,4 @@
-import { Service, PlatformAccessory, CharacteristicValue } from 'homebridge';
+import { Characteristic, Service, PlatformAccessory, CharacteristicValue } from 'homebridge';
 import PanasonicPlatform from '../platform';
 import BaseAccessory from './base';
 import { PanasonicAccessoryContext, SmartAppDeviceInfo } from '../types';
@@ -35,12 +35,18 @@ export enum ClimateMode {
   Heat = 4,
 }
 
+// The unit's target temperature range (°C).
+const MIN_TARGET = 16;
+const MAX_TARGET = 30;
 
 /**
  * An instance of this class is created for each accessory the platform registers.
  * Each accessory may expose multiple services of different service types.
  */
 export default class ClimateAccessory extends BaseAccessory {
+
+  // Target temperatures still on their way to the device.
+  private _pendingTargets = 0;
 
   constructor(
     platform: PanasonicPlatform,
@@ -83,8 +89,8 @@ export default class ClimateAccessory extends BaseAccessory {
     this.services['Climate']
       .getCharacteristic(this.platform.Characteristic.CoolingThresholdTemperature)
       .setProps({
-        minValue: 16,
-        maxValue: 30,
+        minValue: MIN_TARGET,
+        maxValue: MAX_TARGET,
         minStep: 1,
       })
       .onSet(this.setCoolingThresholdTemperature.bind(this));
@@ -93,9 +99,9 @@ export default class ClimateAccessory extends BaseAccessory {
     this.services['Climate']
       .getCharacteristic(this.platform.Characteristic.HeatingThresholdTemperature)
       .setProps({
-        minValue: 16,
-        maxValue: 30,
-        minStep: 0.5,
+        minValue: MIN_TARGET,
+        maxValue: MAX_TARGET,
+        minStep: 1,
       })
       .onSet(this.setHeatingThresholdTemperature.bind(this));
 
@@ -127,6 +133,48 @@ export default class ClimateAccessory extends BaseAccessory {
         this.platform.Characteristic.CurrentTemperature,
         this.getDeviceInfoNumber(ClimateCommandType.CurrentTemperature));
     }
+
+    this.updateTargetTemperature();
+  }
+
+  /**
+   * Shows the unit's target temperature, which may have been set elsewhere (the
+   * remote, the Smart App, Matter). The unit has a single one, so both
+   * thresholds show it. While a new one is being sent, the cache still holds
+   * the old one and the thresholds are left alone.
+   */
+  private updateTargetTemperature() {
+    const cached = this.platform.smartApp.getDeviceInfo(
+      this.accessory.context.device, ClimateCommandType.TargetTemperature);
+    if (this._pendingTargets > 0 || cached === '' || !Number.isFinite(+cached)) {
+      return;
+    }
+
+    const target = Math.min(MAX_TARGET, Math.max(MIN_TARGET, +cached));
+    this.services['Climate']
+      .updateCharacteristic(this.platform.Characteristic.CoolingThresholdTemperature, target)
+      .updateCharacteristic(this.platform.Characteristic.HeatingThresholdTemperature, target);
+  }
+
+  /** Sends the target temperature set through one of the two thresholds. */
+  private setTargetTemperature(threshold: Characteristic, value: CharacteristicValue) {
+    // In Auto, a controller may write both thresholds when only one was moved.
+    // The other one still has its old value, which must not undo the new target.
+    if (this._pendingTargets > 0 && value === threshold.value) {
+      return;
+    }
+
+    this._pendingTargets++;
+    // The unit takes whole degrees.
+    this.sendCommandToDevice(
+      ClimateCommandType.TargetTemperature, Math.round(+value).toString(),
+    ).then(() => {
+      // The new target, or the old one again if the command failed.
+      this._pendingTargets--;
+      this.updateTargetTemperature();
+    });
+
+    threshold.updateValue(value);
   }
 
   async getCurrentHeaterCoolerState():Promise<CharacteristicValue> {
@@ -244,13 +292,8 @@ export default class ClimateAccessory extends BaseAccessory {
       'Accessory: setCoolingThresholdTemperature() for device '
       + `'${this.accessory.displayName}'`);
 
-    const threshold:number = +value;
-
-    this.sendCommandToDevice(ClimateCommandType.TargetTemperature, threshold.toString());
-
-    this.services['Climate']
-      .getCharacteristic(this.platform.Characteristic.CoolingThresholdTemperature)
-      .updateValue(value);
+    this.setTargetTemperature(this.services['Climate']
+      .getCharacteristic(this.platform.Characteristic.CoolingThresholdTemperature), value);
   }
 
   async setHeatingThresholdTemperature(value: CharacteristicValue) {
@@ -258,13 +301,8 @@ export default class ClimateAccessory extends BaseAccessory {
     this.platform.log.debug(
       `Accessory: setHeatingThresholdTemperature() for device '${this.accessory.displayName}'`);
 
-    const threshold:number = +value;
-
-    this.sendCommandToDevice(ClimateCommandType.TargetTemperature, threshold.toString());
-
-    this.services['Climate']
-      .getCharacteristic(this.platform.Characteristic.HeatingThresholdTemperature)
-      .updateValue(value);
+    this.setTargetTemperature(this.services['Climate']
+      .getCharacteristic(this.platform.Characteristic.HeatingThresholdTemperature), value);
   }
 
   async setTargetHeaterCoolerState(value: CharacteristicValue) {
