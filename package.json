@@ -39,7 +39,8 @@
     "build": "npm run clean && tsc",
     "build-watch": "npm run clean && tsc -w",
     "prepublishOnly": "npm run lint && npm run build",
-    "postpublish": "npm run clean"
+    "postpublish": "npm run clean",
+    "preversion": "node scripts/check_release.js"
   },
   "keywords": [
     "homebridge",

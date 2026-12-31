@@ -184,6 +184,8 @@ You can contribute to this project in the following ways:
 
 * Contribute with your own bug fixes, code clean-ups, or additional features (pull requests are accepted).
 
+Releases are published by GitHub Actions; see [RELEASING.md](RELEASING.md).
+
 ## Acknowledgements
 * Thanks to [embee8](https://github.com/embee8) for creating and maintaining [homebridge-panasonic-ac-platform](https://github.com/embee8/homebridge-panasonic-ac-platform), which served as motivation for this platform plugin and proved particularly helpful in determining API request/response payloads.
 

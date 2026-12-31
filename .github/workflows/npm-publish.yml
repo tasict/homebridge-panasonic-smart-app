@@ -1,36 +1,64 @@
-# See: https://help.github.com/actions/language-and-framework-guides/publishing-nodejs-packages
+# Releases the version of a pushed v* tag: publishes it to npm, then creates the GitHub release.
+# npm trusts this workflow by its file name (Trusted Publishing), so there is no token to store. See RELEASING.md.
 
-name: Publish package to npm
+name: Release
 
 on:
-  release:
-    types: [created]
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
 
 jobs:
   # The prepublishOnly script lints and builds the project (see package.json)
-  publish-npm:
+  npm:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # proves to npm that this workflow is publishing
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org/
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check the version, changelog and release notes
+        run: node scripts/check_release.js --tag "$GITHUB_REF_NAME"
+      - name: Check that the tag is on master
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/master
       - run: npm ci
-      # The release may have been published to npm manually before the GitHub
-      # release was created; skip instead of failing in that case.
-      - name: Check whether this version is already on npm
-        id: version-check
+      # Skips a version that is already on npm, so a failed run can be run again.
+      # A prerelease such as 2.3.0-beta.1 goes to the beta tag instead of latest.
+      - name: Publish to npm
         run: |
-          NAME=$(node -p "require('./package.json').name")
-          VERSION=$(node -p "require('./package.json').version")
-          if npm view "${NAME}@${VERSION}" version > /dev/null 2>&1; then
-            echo "Version ${VERSION} is already published; skipping."
-            echo "published=true" >> "$GITHUB_OUTPUT"
+          VERSION="${GITHUB_REF_NAME#v}"
+          if npm view "$(npm pkg get name | tr -d '"')@$VERSION" version 2> /dev/null | grep -q .; then
+            echo "Version $VERSION is already on npm."
           else
-            echo "published=false" >> "$GITHUB_OUTPUT"
+            case "$VERSION" in *-*) TAG=beta ;; *) TAG=latest ;; esac
+            npm publish --tag "$TAG"
           fi
-      - run: npm publish
-        if: steps.version-check.outputs.published == 'false'
+
+  github:
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # creates the release
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create the GitHub release
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.npm_token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "The release $GITHUB_REF_NAME already exists."
+            exit 0
+          fi
+          node scripts/check_release.js --tag "$GITHUB_REF_NAME" --notes > "$RUNNER_TEMP/notes.md"
+          case "$GITHUB_REF_NAME" in *-*) PRERELEASE=true ;; *) PRERELEASE=false ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease="$PRERELEASE" \
+            --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
