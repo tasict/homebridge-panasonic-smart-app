@@ -1,7 +1,7 @@
 {
   "en": {
     "title": "Panasonic Smart App for Homebridge: your Panasonic appliances in Apple Home",
-    "desc": "A free Homebridge plugin that brings the appliances in your Panasonic Smart App (Taiwan) into Apple Home: air conditioners, dehumidifiers, air purifiers, heat exchangers and smart switches, plus notifications from washers and dryers.",
+    "desc": "A free Homebridge plugin that brings the appliances in your Panasonic Smart App (Taiwan) into Apple Home: air conditioners, dehumidifiers, air purifiers, heat exchangers and smart switches, plus notifications from washers and dryers. Over HomeKit, with Matter in beta.",
     "lang_menu": "Language",
     "source": "Source code",
     "h1": "Your Panasonic,\nin Apple Home.",
@@ -36,7 +36,7 @@
       ["Homebridge", "Runs the plugin"],
       ["Wi-Fi module", "CZ-T006 or CZ-T007"]
     ],
-    "flow_links": ["HomeKit", "Your home network"],
+    "flow_links": ["HomeKit or Matter", "Your home network"],
     "cloud_h3": "When a module can't be reached",
     "cloud_p": "The plugin sends that request through the Panasonic Smart App cloud instead, so the device keeps working. Devices are always discovered through your account, and a module that moves to a new address is found again automatically.",
     "feat_h2": "What you get in the Home app",
@@ -81,13 +81,26 @@
       ]
     ],
     "preview_caption": "The plugin settings in the Homebridge UI.",
+    "matter_h2": "Also over Matter, for other home apps",
+    "beta": "Beta",
+    "matter_p": "Your devices can be published over Matter as well as, or instead of, HomeKit, so other home apps that support Matter bridges can use them too. That covers air conditioners, air purifiers, heat exchangers, smart switches, and the washer and dryer sensors.",
+    "matter_p2": "Dehumidifiers stay on HomeKit for now, because Homebridge has no Matter type for them yet. The settings screen warns you if you have one.",
+    "move_h3": "Turn it on when you like",
+    "move_p": "Everything stays on HomeKit until you switch Matter on in the plugin settings.",
+    "moves": [
+      ["Switch Matter on", "Your devices stay in HomeKit and are added over Matter. You can change this for each device."],
+      ["Restart Homebridge", "The settings then show a pairing code."],
+      ["Pair once", "Scan the code with your home app, and all your devices come with it."],
+      ["Keep both, or only Matter", "In Apple Home, each device appears twice at first. Set up rooms and automations for the Matter ones, then remove the HomeKit copies from the settings."]
+    ],
+    "back": "To go back, turn Matter off and restart. Devices that were on both keep their rooms and automations in HomeKit.",
     "start_h2": "Set it up in a few minutes",
     "steps": [
       ["Install the plugin", "In the Homebridge UI, open Plugins, search for Panasonic Smart App and install it."],
       ["Sign in", "Open the plugin settings, enter the email and password of your Panasonic Smart App account and save."],
       ["Choose devices and restart", "Your devices appear with their live status. Switch off any you'd rather keep out of HomeKit, then restart Homebridge."]
     ],
-    "start_note": "Works with Homebridge 1.6 or later, including Homebridge 2, on Node.js 18 or later.",
+    "start_note": "Works with Homebridge 1.6 or later, including Homebridge 2, on Node.js 18 or later. Matter needs Homebridge 2.5.1 or later.",
     "docs": "Full configuration reference",
     "know_h2": "Good to know",
     "notes": [
@@ -105,11 +118,11 @@
     "changelog": "Changelog",
     "npm": "npm package",
     "issues": "Report a problem",
-    "tm": "Panasonic is a trademark of Panasonic Holdings Corporation. Apple Home and HomeKit are trademarks of Apple Inc. This plugin is unofficial and not affiliated with or endorsed by either of them."
+    "tm": "Panasonic is a trademark of Panasonic Holdings Corporation. Apple Home and HomeKit are trademarks of Apple Inc. Matter is a trademark of the Connectivity Standards Alliance. This plugin is unofficial and not affiliated with or endorsed by any of them."
   },
   "zh-TW": {
     "title": "Panasonic Smart App for Homebridge：把國際牌家電放進 Apple「家庭」",
-    "desc": "免費的 Homebridge 外掛，把 Panasonic Smart App（台灣）裡的家電接進 Apple「家庭」App：冷氣、除濕機、空氣清淨機、全熱交換器和智慧開關，洗衣機和乾衣機也能通知你。",
+    "desc": "免費的 Homebridge 外掛，把 Panasonic Smart App（台灣）裡的家電接進 Apple「家庭」App：冷氣、除濕機、空氣清淨機、全熱交換器和智慧開關，洗衣機和乾衣機也能通知你。使用 HomeKit，並提供 Matter（Beta）。",
     "lang_menu": "語言",
     "source": "原始碼",
     "h1": "你的國際牌家電，\n放進「家庭」App。",
@@ -144,7 +157,7 @@
       ["Homebridge", "執行這個外掛"],
       ["Wi-Fi 模組", "CZ-T006 或 CZ-T007"]
     ],
-    "flow_links": ["HomeKit", "家裡的網路"],
+    "flow_links": ["HomeKit 或 Matter", "家裡的網路"],
     "cloud_h3": "連不到模組的時候",
     "cloud_p": "外掛會改走 Panasonic Smart App 雲端送出這次請求，家電照樣能操作。家電一律透過你的帳號找到；模組換了 IP 位址，外掛也會自動重新找到它。",
     "feat_h2": "在「家庭」App 裡能做什麼",
@@ -189,13 +202,26 @@
       ]
     ],
     "preview_caption": "Homebridge UI 裡的外掛設定頁（介面為英文）。",
+    "matter_h2": "也能用 Matter，接進其他智慧家庭 App",
+    "beta": "Beta",
+    "matter_p": "家電可以同時用 HomeKit 和 Matter，也可以只用 Matter，讓其他支援 Matter 橋接器的智慧家庭 App 也能使用。冷氣、空氣清淨機、全熱交換器、智慧開關，以及洗衣機和乾衣機的感應器都支援。",
+    "matter_p2": "除濕機目前仍留在 HomeKit，因為 Homebridge 還沒有對應的 Matter 類型。如果你有除濕機，設定頁會提醒你。",
+    "move_h3": "想用的時候再打開",
+    "move_p": "在外掛設定裡開啟 Matter 之前，所有家電都維持在 HomeKit。",
+    "moves": [
+      ["開啟 Matter", "家電會留在 HomeKit，同時加到 Matter；每台也可以分別調整。"],
+      ["重新啟動 Homebridge", "設定頁接著會顯示配對碼。"],
+      ["配對一次就好", "用智慧家庭 App 掃描配對碼，所有家電會一起加入。"],
+      ["兩邊並存，或只用 Matter", "在「家庭」App 裡，每台家電一開始會出現兩次。先替 Matter 的那一份設好房間和自動化，再到設定頁移除 HomeKit 的那一份。"]
+    ],
+    "back": "想改回來時，關閉 Matter 並重新啟動即可。原本兩邊並存的家電，在 HomeKit 裡的房間和自動化都會保留。",
     "start_h2": "幾分鐘就能設定好",
     "steps": [
       ["安裝外掛", "在 Homebridge UI 開啟外掛頁面，搜尋 Panasonic Smart App 並安裝。"],
       ["登入", "開啟外掛設定，輸入 Panasonic Smart App 帳號的 Email 和密碼後儲存。"],
       ["挑選家電並重新啟動", "家電會連同即時狀態一起列出。把不想放進 HomeKit 的關掉，再重新啟動 Homebridge。"]
     ],
-    "start_note": "支援 Homebridge 1.6 以上（包含 Homebridge 2），需要 Node.js 18 以上。",
+    "start_note": "支援 Homebridge 1.6 以上（包含 Homebridge 2），需要 Node.js 18 以上。Matter 需要 Homebridge 2.5.1 以上。",
     "docs": "完整設定說明（英文）",
     "know_h2": "使用前須知",
     "notes": [
@@ -213,11 +239,11 @@
     "changelog": "更新紀錄",
     "npm": "npm 套件",
     "issues": "回報問題",
-    "tm": "Panasonic（國際牌）是 Panasonic Holdings Corporation 的商標；Apple Home（家庭）與 HomeKit 是 Apple Inc. 的商標。本外掛為非官方專案，與上述公司無關，也未獲其背書。"
+    "tm": "Panasonic（國際牌）是 Panasonic Holdings Corporation 的商標；Apple Home（家庭）與 HomeKit 是 Apple Inc. 的商標；Matter 是 Connectivity Standards Alliance 的商標。本外掛為非官方專案，與上述公司無關，也未獲其背書。"
   },
   "ja": {
     "title": "Panasonic Smart App for Homebridge：パナソニックの家電を Apple「ホーム」に",
-    "desc": "Panasonic Smart App（台湾）の家電を Apple「ホーム」App に追加する、無料の Homebridge プラグイン。エアコン、除湿機、空気清浄機、全熱交換器、スマートスイッチに対応し、洗濯機・衣類乾燥機は運転の完了を通知します。",
+    "desc": "Panasonic Smart App（台湾）の家電を Apple「ホーム」App に追加する、無料の Homebridge プラグイン。エアコン、除湿機、空気清浄機、全熱交換器、スマートスイッチに対応し、洗濯機・衣類乾燥機は運転の完了を通知します。HomeKit で使え、Matter にもベータ対応。",
     "lang_menu": "言語",
     "source": "ソースコード",
     "h1": "パナソニックの家電を\n「ホーム」App で。",
@@ -252,7 +278,7 @@
       ["Homebridge", "プラグインを実行"],
       ["無線 LAN アダプター", "CZ-T006 または CZ-T007"]
     ],
-    "flow_links": ["HomeKit", "家のネットワーク"],
+    "flow_links": ["HomeKit または Matter", "家のネットワーク"],
     "cloud_h3": "アダプターにつながらないとき",
     "cloud_p": "そのリクエストは Panasonic Smart App のクラウド経由で送られるので、家電はそのまま使えます。家電は常にアカウントから見つけ、アダプターの IP アドレスが変わっても自動で見つけ直します。",
     "feat_h2": "「ホーム」App でできること",
@@ -297,13 +323,26 @@
       ]
     ],
     "preview_caption": "Homebridge UI のプラグイン設定画面（表示は英語）。",
+    "matter_h2": "Matter で、ほかのホームアプリからも",
+    "beta": "ベータ",
+    "matter_p": "家電は HomeKit と Matter の両方で、または Matter だけで公開できます。Matter ブリッジに対応したほかのホームアプリからも使えるようになります。対象は、エアコン、空気清浄機、全熱交換器、スマートスイッチと、洗濯機・衣類乾燥機のセンサーです。",
+    "matter_p2": "除湿機は、Homebridge に対応する Matter のタイプがまだないため、今のところ HomeKit のままです。除湿機がある場合は、設定画面でお知らせします。",
+    "move_h3": "使いたくなったらオンに",
+    "move_p": "プラグイン設定で Matter をオンにするまでは、すべて HomeKit のままです。",
+    "moves": [
+      ["Matter をオンにする", "家電は HomeKit に残ったまま、Matter にも追加されます。家電ごとに変更もできます。"],
+      ["Homebridge を再起動", "設定画面にペアリングコードが表示されます。"],
+      ["ペアリングは一度だけ", "ホームアプリでコードを読み取ると、すべての家電がまとめて追加されます。"],
+      ["両方のまま、または Matter だけに", "「ホーム」App では、はじめは各家電が 2 つずつ表示されます。Matter 側に部屋とオートメーションを設定してから、設定画面で HomeKit 側を外します。"]
+    ],
+    "back": "元に戻すときは、Matter をオフにして再起動します。両方で公開していた家電は、HomeKit の部屋とオートメーションがそのまま残ります。",
     "start_h2": "数分でセットアップ",
     "steps": [
       ["プラグインをインストール", "Homebridge UI のプラグイン画面で Panasonic Smart App を検索してインストールします。"],
       ["サインイン", "プラグイン設定を開き、Panasonic Smart App アカウントのメールアドレスとパスワードを入力して保存します。"],
       ["家電を選んで再起動", "家電が現在の状態つきで並びます。HomeKit に出したくないものをオフにして、Homebridge を再起動します。"]
     ],
-    "start_note": "Homebridge 1.6 以降（Homebridge 2 を含む）、Node.js 18 以降で動作します。",
+    "start_note": "Homebridge 1.6 以降（Homebridge 2 を含む）、Node.js 18 以降で動作します。Matter には Homebridge 2.5.1 以降が必要です。",
     "docs": "設定項目の詳しい説明（英語）",
     "know_h2": "知っておきたいこと",
     "notes": [
@@ -321,6 +360,6 @@
     "changelog": "変更履歴",
     "npm": "npm パッケージ",
     "issues": "問題を報告",
-    "tm": "Panasonic（パナソニック）は Panasonic Holdings Corporation の商標です。Apple Home（ホーム）と HomeKit は Apple Inc. の商標です。本プラグインは非公式で、これらの企業とは関係がなく、承認も受けていません。"
+    "tm": "Panasonic（パナソニック）は Panasonic Holdings Corporation の商標です。Apple Home（ホーム）と HomeKit は Apple Inc. の商標、Matter は Connectivity Standards Alliance の商標です。本プラグインは非公式で、これらの企業とは関係がなく、承認も受けていません。"
   }
 }

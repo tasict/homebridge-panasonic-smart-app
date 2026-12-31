@@ -278,6 +278,26 @@ section.band { padding-top: 112px; }
 .pv-chips span:first-child { border-color: color-mix(in srgb, var(--clean) 60%, transparent); color: var(--clean); }
 .preview figcaption { margin-top: 14px; font-size: 13.5px; color: var(--muted); text-align: center; }
 
+/* Matter: what it's for on the left, how to turn it on (a real sequence, so numbered) on the right */
+.split-top { align-items: start; }
+.chip {
+  display: inline-block; vertical-align: .35em; margin-left: 4px; padding: 2px 10px;
+  border: 1px solid var(--brand); border-radius: 999px; color: var(--link);
+  font: 600 13px/1.4 var(--font); letter-spacing: 0;
+}
+.move { padding: 32px 34px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 18px; }
+.move-p { margin-top: 8px; color: var(--muted); font-size: 16px; }
+.moves { display: grid; gap: 18px; margin: 24px 0 0; padding: 0; list-style: none; counter-reset: move; }
+.moves li { counter-increment: move; position: relative; padding-left: 44px; }
+.moves li::before {
+  content: counter(move); position: absolute; left: 0; top: -2px;
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--brand); color: var(--on-color); font: 700 15px/1 var(--display);
+}
+.moves h3 { font-size: 16.5px; }
+.moves p { margin-top: 4px; color: var(--muted); font-size: 15.5px; }
+.back { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--rule); font-size: 15.5px; }
+
 /* Getting started */
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin: 40px 0 0; padding: 0; list-style: none; counter-reset: step; }
 .steps li { counter-increment: step; }
@@ -350,6 +370,7 @@ footer { margin-top: 120px; padding-block: 40px 56px; border-top: 1px solid var(
   .notes div:nth-child(n+2) { border-top: 1px solid var(--rule); }
   .notes div:nth-child(even) { border-left: 0; }
   .cloud { padding: 20px; }
+  .move { padding: 24px 20px; }
   .preview { padding: 16px; }
   .masthead > a:not(.wordmark, .head-tip) { display: none; }
   .wordmark { font-size: 15px; }

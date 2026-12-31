@@ -253,6 +253,22 @@ ${dir ? '' : REDIRECT}</head>
     </div>
   </section>
 
+  <section class="band" aria-labelledby="h-matter">
+    <div class="split split-top">
+      <div class="intro">
+        <h2 id="h-matter">${e(t.matter_h2)} <span class="chip">${e(t.beta)}</span></h2>
+        <p>${e(t.matter_p)}</p>
+        <p>${e(t.matter_p2)}</p>
+      </div>
+      <div class="move">
+        <h3>${e(t.move_h3)}</h3>
+        <p class="move-p">${e(t.move_p)}</p>
+        <ol class="moves">${pairs(t.moves)}</ol>
+        <p class="back">${e(t.back)}</p>
+      </div>
+    </div>
+  </section>
+
   <section class="band" id="start" aria-labelledby="h-start">
     <h2 id="h-start">${e(t.start_h2)}</h2>
     <ol class="steps">${pairs(t.steps)}</ol>

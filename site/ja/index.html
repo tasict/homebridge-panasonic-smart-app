@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Panasonic Smart App for Homebridge：パナソニックの家電を Apple「ホーム」に</title>
-<meta name="description" content="Panasonic Smart App（台湾）の家電を Apple「ホーム」App に追加する、無料の Homebridge プラグイン。エアコン、除湿機、空気清浄機、全熱交換器、スマートスイッチに対応し、洗濯機・衣類乾燥機は運転の完了を通知します。">
+<meta name="description" content="Panasonic Smart App（台湾）の家電を Apple「ホーム」App に追加する、無料の Homebridge プラグイン。エアコン、除湿機、空気清浄機、全熱交換器、スマートスイッチに対応し、洗濯機・衣類乾燥機は運転の完了を通知します。HomeKit で使え、Matter にもベータ対応。">
 <link rel="canonical" href="https://tasict.github.io/homebridge-panasonic-smart-app/ja/">
 <link rel="alternate" hreflang="en" href="https://tasict.github.io/homebridge-panasonic-smart-app/">
 <link rel="alternate" hreflang="zh-TW" href="https://tasict.github.io/homebridge-panasonic-smart-app/zh-TW/">
@@ -12,7 +12,7 @@
 <link rel="alternate" hreflang="x-default" href="https://tasict.github.io/homebridge-panasonic-smart-app/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Panasonic Smart App for Homebridge：パナソニックの家電を Apple「ホーム」に">
-<meta property="og:description" content="Panasonic Smart App（台湾）の家電を Apple「ホーム」App に追加する、無料の Homebridge プラグイン。エアコン、除湿機、空気清浄機、全熱交換器、スマートスイッチに対応し、洗濯機・衣類乾燥機は運転の完了を通知します。">
+<meta property="og:description" content="Panasonic Smart App（台湾）の家電を Apple「ホーム」App に追加する、無料の Homebridge プラグイン。エアコン、除湿機、空気清浄機、全熱交換器、スマートスイッチに対応し、洗濯機・衣類乾燥機は運転の完了を通知します。HomeKit で使え、Matter にもベータ対応。">
 <meta property="og:url" content="https://tasict.github.io/homebridge-panasonic-smart-app/ja/">
 <meta property="og:image" content="https://tasict.github.io/homebridge-panasonic-smart-app/assets/og.png">
 <meta property="og:locale" content="ja_JP">
@@ -113,7 +113,7 @@
       <p>パナソニックの無線 LAN アダプター CZ-T006 と CZ-T007 は、家のネットワークからも直接つながります。プラグインが自動で見つけ、状態の取得も操作も直接送るので、反応が速く、クラウドのリクエスト制限にもかかりません。</p>
     </div>
     <ol class="flow">
-        <li class="node"><span class="node-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M9.5 12 12 9.8l2.5 2.2M10.3 11.3v3.2h3.4v-3.2"/></svg></span><strong>「ホーム」App</strong><small>iPhone、iPad、Mac、HomePod</small></li><li class="link" aria-hidden="true"><span>HomeKit</span></li>
+        <li class="node"><span class="node-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M9.5 12 12 9.8l2.5 2.2M10.3 11.3v3.2h3.4v-3.2"/></svg></span><strong>「ホーム」App</strong><small>iPhone、iPad、Mac、HomePod</small></li><li class="link" aria-hidden="true"><span>HomeKit または Matter</span></li>
         <li class="node"><span class="node-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="6" rx="1.5"/><rect x="3" y="13" width="18" height="6" rx="1.5"/><path d="M7 8h.01M7 16h.01"/></svg></span><strong>Homebridge</strong><small>プラグインを実行</small></li><li class="link" aria-hidden="true"><span>家のネットワーク</span></li>
         <li class="node"><span class="node-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="16" height="11" rx="2"/><path d="M8.5 5.8a5 5 0 0 1 7 0M6.3 3.6a8 8 0 0 1 11.4 0"/><path d="M8 14.5h.01M11 14.5h5"/></svg></span><strong>無線 LAN アダプター</strong><small>CZ-T006 または CZ-T007</small></li>
     </ol>
@@ -200,10 +200,26 @@
     </div>
   </section>
 
+  <section class="band" aria-labelledby="h-matter">
+    <div class="split split-top">
+      <div class="intro">
+        <h2 id="h-matter">Matter で、ほかのホームアプリからも <span class="chip">ベータ</span></h2>
+        <p>家電は HomeKit と Matter の両方で、または Matter だけで公開できます。Matter ブリッジに対応したほかのホームアプリからも使えるようになります。対象は、エアコン、空気清浄機、全熱交換器、スマートスイッチと、洗濯機・衣類乾燥機のセンサーです。</p>
+        <p>除湿機は、Homebridge に対応する Matter のタイプがまだないため、今のところ HomeKit のままです。除湿機がある場合は、設定画面でお知らせします。</p>
+      </div>
+      <div class="move">
+        <h3>使いたくなったらオンに</h3>
+        <p class="move-p">プラグイン設定で Matter をオンにするまでは、すべて HomeKit のままです。</p>
+        <ol class="moves"><li><h3>Matter をオンにする</h3><p>家電は HomeKit に残ったまま、Matter にも追加されます。家電ごとに変更もできます。</p></li><li><h3>Homebridge を再起動</h3><p>設定画面にペアリングコードが表示されます。</p></li><li><h3>ペアリングは一度だけ</h3><p>ホームアプリでコードを読み取ると、すべての家電がまとめて追加されます。</p></li><li><h3>両方のまま、または Matter だけに</h3><p>「ホーム」App では、はじめは各家電が 2 つずつ表示されます。Matter 側に部屋とオートメーションを設定してから、設定画面で HomeKit 側を外します。</p></li></ol>
+        <p class="back">元に戻すときは、Matter をオフにして再起動します。両方で公開していた家電は、HomeKit の部屋とオートメーションがそのまま残ります。</p>
+      </div>
+    </div>
+  </section>
+
   <section class="band" id="start" aria-labelledby="h-start">
     <h2 id="h-start">数分でセットアップ</h2>
     <ol class="steps"><li><h3>プラグインをインストール</h3><p>Homebridge UI のプラグイン画面で Panasonic Smart App を検索してインストールします。</p></li><li><h3>サインイン</h3><p>プラグイン設定を開き、Panasonic Smart App アカウントのメールアドレスとパスワードを入力して保存します。</p></li><li><h3>家電を選んで再起動</h3><p>家電が現在の状態つきで並びます。HomeKit に出したくないものをオフにして、Homebridge を再起動します。</p></li></ol>
-    <p class="fine">Homebridge 1.6 以降（Homebridge 2 を含む）、Node.js 18 以降で動作します。 <a href="https://github.com/tasict/homebridge-panasonic-smart-app#homebridge-setup">設定項目の詳しい説明（英語）</a></p>
+    <p class="fine">Homebridge 1.6 以降（Homebridge 2 を含む）、Node.js 18 以降で動作します。Matter には Homebridge 2.5.1 以降が必要です。 <a href="https://github.com/tasict/homebridge-panasonic-smart-app#homebridge-setup">設定項目の詳しい説明（英語）</a></p>
   </section>
 
   <section class="band" aria-labelledby="h-know">
@@ -244,7 +260,7 @@
       </div>
       <ul class="langs"><li><a href="../" hreflang="en" lang="en">English</a></li><li><a href="../zh-TW/" hreflang="zh-TW" lang="zh-Hant-TW">繁體中文</a></li><li><a href="../ja/" hreflang="ja" lang="ja" aria-current="page">日本語</a></li></ul>
     </div>
-    <p class="tm">Panasonic（パナソニック）は Panasonic Holdings Corporation の商標です。Apple Home（ホーム）と HomeKit は Apple Inc. の商標です。本プラグインは非公式で、これらの企業とは関係がなく、承認も受けていません。</p>
+    <p class="tm">Panasonic（パナソニック）は Panasonic Holdings Corporation の商標です。Apple Home（ホーム）と HomeKit は Apple Inc. の商標、Matter は Connectivity Standards Alliance の商標です。本プラグインは非公式で、これらの企業とは関係がなく、承認も受けていません。</p>
   </div>
 </footer>
 <script src="../assets/site.js"></script>

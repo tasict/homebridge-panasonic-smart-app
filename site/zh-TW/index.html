@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Panasonic Smart App for Homebridge：把國際牌家電放進 Apple「家庭」</title>
-<meta name="description" content="免費的 Homebridge 外掛，把 Panasonic Smart App（台灣）裡的家電接進 Apple「家庭」App：冷氣、除濕機、空氣清淨機、全熱交換器和智慧開關，洗衣機和乾衣機也能通知你。">
+<meta name="description" content="免費的 Homebridge 外掛，把 Panasonic Smart App（台灣）裡的家電接進 Apple「家庭」App：冷氣、除濕機、空氣清淨機、全熱交換器和智慧開關，洗衣機和乾衣機也能通知你。使用 HomeKit，並提供 Matter（Beta）。">
 <link rel="canonical" href="https://tasict.github.io/homebridge-panasonic-smart-app/zh-TW/">
 <link rel="alternate" hreflang="en" href="https://tasict.github.io/homebridge-panasonic-smart-app/">
 <link rel="alternate" hreflang="zh-TW" href="https://tasict.github.io/homebridge-panasonic-smart-app/zh-TW/">
@@ -12,7 +12,7 @@
 <link rel="alternate" hreflang="x-default" href="https://tasict.github.io/homebridge-panasonic-smart-app/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Panasonic Smart App for Homebridge：把國際牌家電放進 Apple「家庭」">
-<meta property="og:description" content="免費的 Homebridge 外掛，把 Panasonic Smart App（台灣）裡的家電接進 Apple「家庭」App：冷氣、除濕機、空氣清淨機、全熱交換器和智慧開關，洗衣機和乾衣機也能通知你。">
+<meta property="og:description" content="免費的 Homebridge 外掛，把 Panasonic Smart App（台灣）裡的家電接進 Apple「家庭」App：冷氣、除濕機、空氣清淨機、全熱交換器和智慧開關，洗衣機和乾衣機也能通知你。使用 HomeKit，並提供 Matter（Beta）。">
 <meta property="og:url" content="https://tasict.github.io/homebridge-panasonic-smart-app/zh-TW/">
 <meta property="og:image" content="https://tasict.github.io/homebridge-panasonic-smart-app/assets/og.png">
 <meta property="og:locale" content="zh_TW">
@@ -113,7 +113,7 @@
       <p>Panasonic 的 CZ-T006 和 CZ-T007 Wi-Fi 模組在家裡的網路上也能直接連線。外掛會自己找到它們，讀取狀態和下指令都直接送過去，反應更快，也不會碰到雲端的請求次數限制。</p>
     </div>
     <ol class="flow">
-        <li class="node"><span class="node-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M9.5 12 12 9.8l2.5 2.2M10.3 11.3v3.2h3.4v-3.2"/></svg></span><strong>「家庭」App</strong><small>iPhone、iPad、Mac 或 HomePod</small></li><li class="link" aria-hidden="true"><span>HomeKit</span></li>
+        <li class="node"><span class="node-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M9.5 12 12 9.8l2.5 2.2M10.3 11.3v3.2h3.4v-3.2"/></svg></span><strong>「家庭」App</strong><small>iPhone、iPad、Mac 或 HomePod</small></li><li class="link" aria-hidden="true"><span>HomeKit 或 Matter</span></li>
         <li class="node"><span class="node-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="6" rx="1.5"/><rect x="3" y="13" width="18" height="6" rx="1.5"/><path d="M7 8h.01M7 16h.01"/></svg></span><strong>Homebridge</strong><small>執行這個外掛</small></li><li class="link" aria-hidden="true"><span>家裡的網路</span></li>
         <li class="node"><span class="node-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="16" height="11" rx="2"/><path d="M8.5 5.8a5 5 0 0 1 7 0M6.3 3.6a8 8 0 0 1 11.4 0"/><path d="M8 14.5h.01M11 14.5h5"/></svg></span><strong>Wi-Fi 模組</strong><small>CZ-T006 或 CZ-T007</small></li>
     </ol>
@@ -200,10 +200,26 @@
     </div>
   </section>
 
+  <section class="band" aria-labelledby="h-matter">
+    <div class="split split-top">
+      <div class="intro">
+        <h2 id="h-matter">也能用 Matter，接進其他智慧家庭 App <span class="chip">Beta</span></h2>
+        <p>家電可以同時用 HomeKit 和 Matter，也可以只用 Matter，讓其他支援 Matter 橋接器的智慧家庭 App 也能使用。冷氣、空氣清淨機、全熱交換器、智慧開關，以及洗衣機和乾衣機的感應器都支援。</p>
+        <p>除濕機目前仍留在 HomeKit，因為 Homebridge 還沒有對應的 Matter 類型。如果你有除濕機，設定頁會提醒你。</p>
+      </div>
+      <div class="move">
+        <h3>想用的時候再打開</h3>
+        <p class="move-p">在外掛設定裡開啟 Matter 之前，所有家電都維持在 HomeKit。</p>
+        <ol class="moves"><li><h3>開啟 Matter</h3><p>家電會留在 HomeKit，同時加到 Matter；每台也可以分別調整。</p></li><li><h3>重新啟動 Homebridge</h3><p>設定頁接著會顯示配對碼。</p></li><li><h3>配對一次就好</h3><p>用智慧家庭 App 掃描配對碼，所有家電會一起加入。</p></li><li><h3>兩邊並存，或只用 Matter</h3><p>在「家庭」App 裡，每台家電一開始會出現兩次。先替 Matter 的那一份設好房間和自動化，再到設定頁移除 HomeKit 的那一份。</p></li></ol>
+        <p class="back">想改回來時，關閉 Matter 並重新啟動即可。原本兩邊並存的家電，在 HomeKit 裡的房間和自動化都會保留。</p>
+      </div>
+    </div>
+  </section>
+
   <section class="band" id="start" aria-labelledby="h-start">
     <h2 id="h-start">幾分鐘就能設定好</h2>
     <ol class="steps"><li><h3>安裝外掛</h3><p>在 Homebridge UI 開啟外掛頁面，搜尋 Panasonic Smart App 並安裝。</p></li><li><h3>登入</h3><p>開啟外掛設定，輸入 Panasonic Smart App 帳號的 Email 和密碼後儲存。</p></li><li><h3>挑選家電並重新啟動</h3><p>家電會連同即時狀態一起列出。把不想放進 HomeKit 的關掉，再重新啟動 Homebridge。</p></li></ol>
-    <p class="fine">支援 Homebridge 1.6 以上（包含 Homebridge 2），需要 Node.js 18 以上。 <a href="https://github.com/tasict/homebridge-panasonic-smart-app#homebridge-setup">完整設定說明（英文）</a></p>
+    <p class="fine">支援 Homebridge 1.6 以上（包含 Homebridge 2），需要 Node.js 18 以上。Matter 需要 Homebridge 2.5.1 以上。 <a href="https://github.com/tasict/homebridge-panasonic-smart-app#homebridge-setup">完整設定說明（英文）</a></p>
   </section>
 
   <section class="band" aria-labelledby="h-know">
@@ -244,7 +260,7 @@
       </div>
       <ul class="langs"><li><a href="../" hreflang="en" lang="en">English</a></li><li><a href="../zh-TW/" hreflang="zh-TW" lang="zh-Hant-TW" aria-current="page">繁體中文</a></li><li><a href="../ja/" hreflang="ja" lang="ja">日本語</a></li></ul>
     </div>
-    <p class="tm">Panasonic（國際牌）是 Panasonic Holdings Corporation 的商標；Apple Home（家庭）與 HomeKit 是 Apple Inc. 的商標。本外掛為非官方專案，與上述公司無關，也未獲其背書。</p>
+    <p class="tm">Panasonic（國際牌）是 Panasonic Holdings Corporation 的商標；Apple Home（家庭）與 HomeKit 是 Apple Inc. 的商標；Matter 是 Connectivity Standards Alliance 的商標。本外掛為非官方專案，與上述公司無關，也未獲其背書。</p>
   </div>
 </footer>
 <script src="../assets/site.js"></script>
