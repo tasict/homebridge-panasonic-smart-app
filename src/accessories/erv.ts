@@ -101,23 +101,19 @@ export default class ErvAccessory extends BaseAccessory {
       device?.NickName || '全熱交換器',
     );
 
-    this.services['Fan']
-      .getCharacteristic(this.platform.Characteristic.Active)
-      .onSet(this.setActive.bind(this))
-      .onGet(this.getActive.bind(this));
+    this.onRead(this.services['Fan'], this.platform.Characteristic.Active, () => this.getActive())
+      .onSet(this.setActive.bind(this));
 
     if (this.hasFan) {
-      this.services['Fan']
-        .getCharacteristic(this.platform.Characteristic.RotationSpeed)
+      this.onRead(this.services['Fan'], this.platform.Characteristic.RotationSpeed,
+        () => this.manualRotationSpeed())
         .setProps({ minValue: 0, maxValue: 100, minStep: 1 })
-        .onSet(this.setFanRotationSpeed.bind(this))
-        .onGet(this.getRotationSpeed.bind(this));
+        .onSet(this.setFanRotationSpeed.bind(this));
 
       if (this.fanLevels.auto !== undefined) {
-        this.services['Fan']
-          .getCharacteristic(this.platform.Characteristic.TargetFanState)
-          .onSet(this.setTargetFanState.bind(this))
-          .onGet(() => this.targetFanState());
+        this.onRead(this.services['Fan'], this.platform.Characteristic.TargetFanState,
+          () => this.targetFanState())
+          .onSet(this.setTargetFanState.bind(this));
       }
     }
 
@@ -134,9 +130,9 @@ export default class ErvAccessory extends BaseAccessory {
       const service = this.accessory.getServiceById(TemperatureSensor, subtype)
         || this.accessory.addService(TemperatureSensor, name, subtype);
       service.setCharacteristic(this.platform.Characteristic.Name, name);
-      service.getCharacteristic(this.platform.Characteristic.CurrentTemperature)
-        .setProps({ minValue: -50, maxValue: 100 })
-        .onGet(() => this.temperature(commandType));
+      this.onRead(service, this.platform.Characteristic.CurrentTemperature,
+        () => this.temperature(commandType))
+        .setProps({ minValue: -50, maxValue: 100 });
       this.services[subtype] = service;
       this.temperatureCommandTypes.push(commandType);
     }

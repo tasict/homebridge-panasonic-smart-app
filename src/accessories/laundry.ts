@@ -78,23 +78,16 @@ export default class LaundryAccessory extends BaseAccessory {
     const { ContactSensor, OccupancySensor } = this.platform.Service;
     this.services['Done'] = this.accessory.getServiceById(ContactSensor, 'Done')
       || this.accessory.addService(ContactSensor, doneName, 'Done');
-    this.services['Done'].setCharacteristic(this.platform.Characteristic.Name, doneName);
-    this.services['Done'].getCharacteristic(this.platform.Characteristic.ContactSensorState)
-      .onGet(() => this.contactState());
+    this.nameService(this.services['Done'], doneName);
+    this.onRead(this.services['Done'], this.platform.Characteristic.ContactSensorState,
+      () => this.contactState());
 
     const runningName = `${nickName} ${isDryer ? '烘衣中' : '洗衣中'}`;
     this.services['Running'] = this.accessory.getServiceById(OccupancySensor, 'Running')
       || this.accessory.addService(OccupancySensor, runningName, 'Running');
-    this.services['Running'].setCharacteristic(this.platform.Characteristic.Name, runningName);
-    this.services['Running'].getCharacteristic(this.platform.Characteristic.OccupancyDetected)
-      .onGet(() => this.occupancyState());
-
-    for (const service of [this.services['Done'], this.services['Running']]) {
-      service.addOptionalCharacteristic(this.platform.Characteristic.ConfiguredName);
-      service.setCharacteristic(
-        this.platform.Characteristic.ConfiguredName,
-        service.getCharacteristic(this.platform.Characteristic.Name).value as string);
-    }
+    this.nameService(this.services['Running'], runningName);
+    this.onRead(this.services['Running'], this.platform.Characteristic.OccupancyDetected,
+      () => this.occupancyState());
 
     // Update characteristic values asynchronously instead of using onGet handlers
     this.startStatusPolling();
@@ -111,13 +104,6 @@ export default class LaundryAccessory extends BaseAccessory {
   // Sensors have no Active characteristic: they show their own state.
   protected get reflectsPowerOnPrimaryService(): boolean {
     return false;
-  }
-
-  protected showNotResponding(error: Error) {
-    this.services['Done'].updateCharacteristic(
-      this.platform.Characteristic.ContactSensorState, error);
-    this.services['Running'].updateCharacteristic(
-      this.platform.Characteristic.OccupancyDetected, error);
   }
 
   protected onDeviceStatusUpdate(deviceStatus: SmartAppDeviceInfo) {

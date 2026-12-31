@@ -83,13 +83,14 @@ export default class SmartSwitchAccessory extends BaseAccessory {
       const service = this.accessory.getServiceById(this.platform.Service.Switch, subtype)
         || this.accessory.addService(this.platform.Service.Switch, circuit.name, subtype);
 
-      service.setCharacteristic(this.platform.Characteristic.Name, circuit.name);
-      service.addOptionalCharacteristic(this.platform.Characteristic.ConfiguredName);
-      service.setCharacteristic(this.platform.Characteristic.ConfiguredName, circuit.name);
+      this.nameService(service, circuit.name);
 
-      service.getCharacteristic(this.platform.Characteristic.On)
-        .onSet((value: CharacteristicValue) => this.setCircuit(circuit, !!value))
-        .onGet(() => this.isCircuitOn(circuit.id));
+      this.onRead(service, this.platform.Characteristic.On, () => this.isCircuitOn(circuit.id))
+        // Not awaited: commands are sent one by one, seconds apart, and the
+        // Home app gives up on a switch that takes that long to answer.
+        .onSet((value: CharacteristicValue) => {
+          this.setCircuit(circuit, !!value);
+        });
 
       this.services[subtype] = service;
     }
@@ -115,13 +116,6 @@ export default class SmartSwitchAccessory extends BaseAccessory {
   // Switch services have no Active characteristic: circuits show their own state.
   protected get reflectsPowerOnPrimaryService(): boolean {
     return false;
-  }
-
-  protected showNotResponding(error: Error) {
-    for (const circuit of this.circuits) {
-      this.services['Circuit_' + circuit.id]
-        .updateCharacteristic(this.platform.Characteristic.On, error);
-    }
   }
 
   protected onDeviceStatusUpdate(deviceStatus: SmartAppDeviceInfo) {

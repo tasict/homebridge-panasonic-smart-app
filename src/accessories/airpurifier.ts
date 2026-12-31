@@ -84,36 +84,32 @@ export default class AirPurifierAccessory extends BaseAccessory {
       accessory.context.device?.NickName || '空氣清淨機',
     );
 
-    this.services['AirPurifier']
-      .getCharacteristic(this.platform.Characteristic.Active)
-      .onSet(this.setActive.bind(this))
-      .onGet(this.getActive.bind(this));
+    this.onRead(
+      this.services['AirPurifier'], this.platform.Characteristic.Active, () => this.getActive())
+      .onSet(this.setActive.bind(this));
 
-    this.services['AirPurifier']
-      .getCharacteristic(this.platform.Characteristic.CurrentAirPurifierState)
+    this.onRead(this.services['AirPurifier'],
+      this.platform.Characteristic.CurrentAirPurifierState, () => this.currentAirPurifierState())
       .setProps({ validValues: [
         this.platform.Characteristic.CurrentAirPurifierState.INACTIVE,
         this.platform.Characteristic.CurrentAirPurifierState.IDLE,
         this.platform.Characteristic.CurrentAirPurifierState.PURIFYING_AIR,
       ],
-      })
-      .onGet(this.getAirPurifierState.bind(this));
+      });
 
     // Auto / Manual in the Home app is the purifier's automatic fan speed.
-    this.services['AirPurifier']
-      .getCharacteristic(this.platform.Characteristic.TargetAirPurifierState)
-      .onSet(this.setTargetAirPurifierState.bind(this))
-      .onGet(this.getTargetAirPurifierState.bind(this));
+    this.onRead(this.services['AirPurifier'],
+      this.platform.Characteristic.TargetAirPurifierState, () => this.targetAirPurifierState())
+      .onSet(this.setTargetAirPurifierState.bind(this));
 
-    this.services['AirPurifier']
-      .getCharacteristic(this.platform.Characteristic.RotationSpeed)
+    this.onRead(this.services['AirPurifier'],
+      this.platform.Characteristic.RotationSpeed, () => this.manualRotationSpeed())
       .setProps({
         minValue: 0,
         maxValue: 100,
         minStep: 1,
       })
-      .onSet(this.setPurifierRotationSpeed.bind(this))
-      .onGet(this.getRotationSpeed.bind(this));
+      .onSet(this.setPurifierRotationSpeed.bind(this));
 
     //////////
     // The nanoe switch is keyed by its command type: drop the one a previous
@@ -126,14 +122,14 @@ export default class AirPurifierAccessory extends BaseAccessory {
       this.platform.Service.AirQualitySensor)
     || this.accessory.addService(this.platform.Service.AirQualitySensor);
 
-    this.services['AirQualitySensor'].getCharacteristic(this.platform.Characteristic.AirQuality)
-      .onGet(this.getCurrentAirQuality.bind(this));
+    this.onRead(this.services['AirQualitySensor'], this.platform.Characteristic.AirQuality,
+      () => airQualityFor(this.pm25()));
 
-    this.services['AirQualitySensor'].getCharacteristic(this.platform.Characteristic.PM2_5Density)
-      .onGet(this.getCurrentPM2_5Density.bind(this));
+    this.onRead(this.services['AirQualitySensor'], this.platform.Characteristic.PM2_5Density,
+      () => this.pm25());
 
-    this.services['AirQualitySensor'].getCharacteristic(this.platform.Characteristic.StatusActive)
-      .onGet(() => this.getDeviceInfoNumber(BaseAccessory.PowerCommandType) === 1);
+    this.onRead(this.services['AirQualitySensor'], this.platform.Characteristic.StatusActive,
+      () => this.getDeviceInfoNumber(BaseAccessory.PowerCommandType) === 1);
 
 
     // Update characteristic values asynchronously instead of using onGet handlers
@@ -168,10 +164,7 @@ export default class AirPurifierAccessory extends BaseAccessory {
     if (deviceStatus[BaseAccessory.PowerCommandType] !== undefined) {
       const on = this.getDeviceInfoNumber(BaseAccessory.PowerCommandType) === 1;
       this.services['AirPurifier'].updateCharacteristic(
-        this.platform.Characteristic.CurrentAirPurifierState,
-        on
-          ? this.platform.Characteristic.CurrentAirPurifierState.PURIFYING_AIR
-          : this.platform.Characteristic.CurrentAirPurifierState.INACTIVE);
+        this.platform.Characteristic.CurrentAirPurifierState, this.currentAirPurifierState());
       this.services['AirQualitySensor'].updateCharacteristic(
         this.platform.Characteristic.StatusActive, on);
     }
@@ -183,11 +176,10 @@ export default class AirPurifierAccessory extends BaseAccessory {
     }
 
     if (deviceStatus[this.pm25CommandType] !== undefined) {
-      const pm25 = this.getDeviceInfoNumber(this.pm25CommandType);
       this.services['AirQualitySensor'].updateCharacteristic(
-        this.platform.Characteristic.PM2_5Density, Math.max(0, Math.min(1000, pm25)));
+        this.platform.Characteristic.PM2_5Density, this.pm25());
       this.services['AirQualitySensor'].updateCharacteristic(
-        this.platform.Characteristic.AirQuality, airQualityFor(pm25));
+        this.platform.Characteristic.AirQuality, airQualityFor(this.pm25()));
     }
   }
 
@@ -207,8 +199,15 @@ export default class AirPurifierAccessory extends BaseAccessory {
       : this.platform.Characteristic.TargetAirPurifierState.MANUAL;
   }
 
-  async getTargetAirPurifierState(): Promise<CharacteristicValue> {
-    return this.targetAirPurifierState();
+  private currentAirPurifierState(): number {
+    const { CurrentAirPurifierState } = this.platform.Characteristic;
+    return this.getDeviceInfoNumber(BaseAccessory.PowerCommandType) === 1
+      ? CurrentAirPurifierState.PURIFYING_AIR
+      : CurrentAirPurifierState.INACTIVE;
+  }
+
+  private pm25(): number {
+    return Math.max(0, Math.min(1000, this.getDeviceInfoNumber(this.pm25CommandType) || 0));
   }
 
   async setTargetAirPurifierState(value: CharacteristicValue) {
@@ -242,26 +241,4 @@ export default class AirPurifierAccessory extends BaseAccessory {
       this.platform.Characteristic.TargetAirPurifierState,
       this.platform.Characteristic.TargetAirPurifierState.MANUAL);
   }
-
-  async getAirPurifierState():Promise<CharacteristicValue> {
-
-    const power:number = this.getDeviceInfoNumber(BaseAccessory.PowerCommandType);
-
-    if(power === 0){
-      return this.platform.Characteristic.CurrentAirPurifierState.INACTIVE;
-    }
-
-
-    return this.platform.Characteristic.CurrentAirPurifierState.PURIFYING_AIR;
-
-  }
-
-  async getCurrentAirQuality():Promise<CharacteristicValue> {
-    return airQualityFor(this.getDeviceInfoNumber(this.pm25CommandType));
-  }
-
-  async getCurrentPM2_5Density():Promise<CharacteristicValue>{
-    return Math.max(0, Math.min(1000, this.getDeviceInfoNumber(this.pm25CommandType) || 0));
-  }
-
 }

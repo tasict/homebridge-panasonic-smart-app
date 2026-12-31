@@ -1,7 +1,7 @@
 import type PanasonicPlatform from './platform';
 import { SECONDS_BETWEEN_REQUEST } from './const';
 import { TransientApiError } from './exceptions';
-import { DEVICE_STATUS_REFRESH_INTERVAL, MAX_REFRESH_BACKOFF_INTERVALS } from './settings';
+import { DEVICE_STATUS_REFRESH_INTERVAL } from './settings';
 import { SmartAppDevice, SmartAppDeviceInfo } from './types';
 
 /** An accessory (HomeKit or Matter) that shows a device's status. */
@@ -10,10 +10,10 @@ export interface DeviceSubscriber {
   readonly statusCommandTypes: string[];
   /** Whether status polls may use the local (LAN) path when the module is reachable. */
   readonly readsStatusLocally: boolean;
-  /** A status was fetched, or another accessory of the device changed the cached one. */
+  /** A status was fetched, or a command changed the cached one. */
   onStatus(status: SmartAppDeviceInfo): void;
   /** The device could not be read. */
-  onUnreachable(error: Error): void;
+  onUnreachable(): void;
 }
 
 /**
@@ -22,9 +22,8 @@ export interface DeviceSubscriber {
  * polled once (the cloud is rate limited, and a fetched status replaces the
  * cached one, so two polls asking for different codes would undo each other).
  *
- * Only one poll per device is ever in flight, and polling backs off
- * exponentially while the device or the server keeps failing, so a slow
- * server can never pile up overlapping polls in the request queue.
+ * Only one poll per device is ever in flight, so a slow server can never pile
+ * up overlapping polls in the request queue.
  */
 export default class DevicePoller {
   // Used to stagger the polling of devices created back-to-back during
@@ -36,8 +35,10 @@ export default class DevicePoller {
   private _startTimeout: NodeJS.Timeout | undefined;
   private _refreshInterval: NodeJS.Timeout | undefined;
   private _refreshInFlight = false;
-  private _consecutiveRefreshFailures = 0;
-  private _intervalsToSkip = 0;
+  private _unreadable = false;
+  // Commands still being sent. Until the last one is done the cached status is
+  // behind what the accessories show, so it isn't handed to them.
+  private _pendingCommands = 0;
 
   constructor(
     private readonly platform: PanasonicPlatform,
@@ -97,11 +98,6 @@ export default class DevicePoller {
       return;
     }
 
-    if (this._intervalsToSkip > 0) {
-      this._intervalsToSkip--;
-      return;
-    }
-
     this._refreshInFlight = true;
     this.platform.log.debug(`Refresh status for device '${this.name}'`);
 
@@ -120,7 +116,7 @@ export default class DevicePoller {
 
       // null: the poll was dropped for a global reason (full queue,
       // rate-limit pause, shutdown) - not this device's fault, so don't
-      // mark it Not Responding or back off its polling.
+      // mark it Not Responding.
       if (status === null) {
         return;
       }
@@ -130,13 +126,12 @@ export default class DevicePoller {
         return;
       }
 
-      this._consecutiveRefreshFailures = 0;
-      this._intervalsToSkip = 0;
+      this._unreadable = false;
 
       if (this.platform.log.debugMode) {
         this.platform.log.debug(JSON.stringify(status));
       }
-      this.subscribers.forEach((subscriber) => subscriber.onStatus(status));
+      this.publish();
     } catch (error) {
       if (error instanceof TransientApiError) {
         this.platform.log.debug(error.message);
@@ -159,33 +154,27 @@ export default class DevicePoller {
   }
 
   /**
-   * Marks the accessories unreachable and backs off the polling exponentially
-   * (skip 1, 3, 7, ... intervals, capped) while the failures persist. The next
-   * successful refresh or command resets the backoff.
+   * Tells the accessories that the device can't be read. Polling goes on at the
+   * normal rate: while the Home app shows "No Response" it doesn't let the user
+   * operate the device, so its return has to be noticed soon.
    */
   private onRefreshFailure() {
-    this._consecutiveRefreshFailures++;
-    this._intervalsToSkip = Math.min(
-      2 ** this._consecutiveRefreshFailures,
-      MAX_REFRESH_BACKOFF_INTERVALS,
-    ) - 1;
-
-    const error = new Error(`Could not read the status of '${this.name}'.`);
-    this.subscribers.forEach((subscriber) => subscriber.onUnreachable(error));
+    this._unreadable = true;
+    this.subscribers.forEach((subscriber) => subscriber.onUnreachable());
   }
 
   /**
-   * Sends a command through the priority queue for `sender`. Returns whether
-   * it succeeded. A success proves the device is reachable, so the poll
-   * backoff is reset, and the device's other accessories get the new state; a
-   * failure schedules a refresh to correct what the accessories show.
+   * Sends a command through the priority queue. Returns whether it succeeded.
+   * A success proves the device is reachable; a failure schedules a refresh.
+   * Either way the accessories, the one that sent it included, then show the
+   * resulting state.
    */
   async sendCommand(
-    sender: DeviceSubscriber,
     command: string,
     value: string,
     subDeviceId?: number,
   ): Promise<boolean> {
+    this._pendingCommands++;
     try {
       // Only send non-empty payloads to prevent a '500 Internal Server Error'
       this.platform.log.debug(
@@ -193,12 +182,7 @@ export default class DevicePoller {
 
       await this.platform.smartApp.doCommand(this.device, command, value, subDeviceId);
 
-      this._consecutiveRefreshFailures = 0;
-      this._intervalsToSkip = 0;
-
-      // After the sender, which may still have to update the cache itself (a
-      // sub-device's state has no code of its own).
-      setImmediate(() => this.notifyOthers(sender));
+      this._unreadable = false;
       return true;
 
     } catch (error) {
@@ -218,21 +202,26 @@ export default class DevicePoller {
 
       // The accessory may already show the new state - re-sync from the
       // device so it doesn't keep showing one that never applied.
-      this._intervalsToSkip = 0;
       this.refresh();
       return false;
+
+    } finally {
+      this._pendingCommands--;
+      // After the sender, which may still have to update the cache itself (a
+      // sub-device's state has no code of its own).
+      setImmediate(() => this.publish());
     }
   }
 
-  private notifyOthers(sender: DeviceSubscriber) {
+  /**
+   * Hands the cached status to the accessories, unless a command is about to
+   * change it, or the device can't be read: they take a status as a sign of life.
+   */
+  private publish() {
     const status = this.platform.smartApp.getCachedStatus(this.device);
-    if (status === undefined) {
+    if (status === undefined || this._pendingCommands > 0 || this._unreadable) {
       return;
     }
-    for (const subscriber of this.subscribers) {
-      if (subscriber !== sender) {
-        subscriber.onStatus(status);
-      }
-    }
+    this.subscribers.forEach((subscriber) => subscriber.onStatus(status));
   }
 }

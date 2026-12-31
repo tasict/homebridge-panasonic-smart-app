@@ -51,6 +51,7 @@ export default abstract class BaseMatterAccessory implements DeviceSubscriber {
   // both setpoints, or a fan's mode and speed), and each must see the state
   // the previous one left.
   private queue: Promise<unknown> = Promise.resolve();
+  private _handling = 0;
   private _pushTimeout: NodeJS.Timeout | undefined;
 
   constructor(
@@ -79,7 +80,7 @@ export default abstract class BaseMatterAccessory implements DeviceSubscriber {
 
   onStatus() {
     this.setReachable(true);
-    this.pushStatus();
+    this.schedulePush();
   }
 
   onUnreachable() {
@@ -142,14 +143,18 @@ export default abstract class BaseMatterAccessory implements DeviceSubscriber {
 
   /** Runs a controller's command after the previous one, then reports the resulting state. */
   protected handle(command: () => Promise<void>): Promise<void> {
+    this._handling++;
     const result = this.queue.then(command);
-    this.queue = result.catch(() => undefined).then(() => this.schedulePush());
+    this.queue = result.catch(() => undefined).then(() => {
+      this._handling--;
+      this.schedulePush();
+    });
     return result;
   }
 
   /** Sends a command; throwing tells the controller that it failed. */
   protected async send(command: string, value: string, subDeviceId?: number) {
-    if (!await this.poller.sendCommand(this, command, value, subDeviceId)) {
+    if (!await this.poller.sendCommand(command, value, subDeviceId)) {
       throw new Error(`'${this.deviceName}' did not accept the command.`);
     }
   }
@@ -196,7 +201,10 @@ export default abstract class BaseMatterAccessory implements DeviceSubscriber {
   private schedulePush() {
     clearTimeout(this._pushTimeout);
     this._pushTimeout = setTimeout(() => {
-      if (this.platform.smartApp.getCachedStatus(this.device) !== undefined) {
+      // Halfway through a command (e.g. mode set, power not yet) there is
+      // nothing to report; handle() schedules the next push.
+      if (this._handling === 0
+        && this.platform.smartApp.getCachedStatus(this.device) !== undefined) {
         this.pushStatus();
       }
     }, PUSH_DELAY);

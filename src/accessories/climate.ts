@@ -64,10 +64,9 @@ export default class ClimateAccessory extends BaseAccessory {
       accessory.context.device?.NickName || '空調',
     );
 
-    this.services['Climate']
-      .getCharacteristic(this.platform.Characteristic.Active)
-      .onSet(this.setActive.bind(this))
-      .onGet(this.getActive.bind(this));
+    this.onRead(
+      this.services['Climate'], this.platform.Characteristic.Active, () => this.getActive())
+      .onSet(this.setActive.bind(this));
 
     this.services['Climate']
       .getCharacteristic(this.platform.Characteristic.CurrentTemperature)
@@ -77,13 +76,25 @@ export default class ClimateAccessory extends BaseAccessory {
         minStep: 0.01,
       });
 
-    this.services['Climate']
-      .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState)
-      .onGet(this.getCurrentHeaterCoolerState.bind(this));
+    this.onRead(
+      this.services['Climate'], this.platform.Characteristic.CurrentHeaterCoolerState,
+      () => this.currentHeaterCoolerState());
 
     this.services['Climate']
       .getCharacteristic(this.platform.Characteristic.TargetHeaterCoolerState)
       .onSet(this.setTargetHeaterCoolerState.bind(this));
+
+    // Until the first status there is no target; HAP's defaults are below the
+    // unit's range.
+    for (const type of [
+      this.platform.Characteristic.CoolingThresholdTemperature,
+      this.platform.Characteristic.HeatingThresholdTemperature,
+    ]) {
+      const threshold = this.services['Climate'].getCharacteristic(type);
+      if (Number(threshold.value) < MIN_TARGET) {
+        threshold.updateValue(MIN_TARGET);
+      }
+    }
 
     // Cooling Threshold Temperature (optional)
     this.services['Climate']
@@ -134,19 +145,25 @@ export default class ClimateAccessory extends BaseAccessory {
         this.getDeviceInfoNumber(ClimateCommandType.CurrentTemperature));
     }
 
+    // The mode and the target may have been changed elsewhere (the remote, the
+    // Smart App, Matter).
+    if (deviceStatus[ClimateCommandType.Mode] !== undefined) {
+      this.services['Climate'].updateCharacteristic(
+        this.platform.Characteristic.TargetHeaterCoolerState, this.targetHeaterCoolerState());
+      this.services['Climate'].updateCharacteristic(
+        this.platform.Characteristic.CurrentHeaterCoolerState, this.currentHeaterCoolerState());
+    }
     this.updateTargetTemperature();
   }
 
   /**
-   * Shows the unit's target temperature, which may have been set elsewhere (the
-   * remote, the Smart App, Matter). The unit has a single one, so both
-   * thresholds show it. While a new one is being sent, the cache still holds
-   * the old one and the thresholds are left alone.
+   * Shows the unit's target temperature. It has a single one, so both
+   * thresholds show it.
    */
   private updateTargetTemperature() {
     const cached = this.platform.smartApp.getDeviceInfo(
       this.accessory.context.device, ClimateCommandType.TargetTemperature);
-    if (this._pendingTargets > 0 || cached === '' || !Number.isFinite(+cached)) {
+    if (cached === '' || !Number.isFinite(+cached)) {
       return;
     }
 
@@ -168,122 +185,43 @@ export default class ClimateAccessory extends BaseAccessory {
     // The unit takes whole degrees.
     this.sendCommandToDevice(
       ClimateCommandType.TargetTemperature, Math.round(+value).toString(),
-    ).then(() => {
-      // The new target, or the old one again if the command failed.
+    ).finally(() => {
       this._pendingTargets--;
-      this.updateTargetTemperature();
     });
 
     threshold.updateValue(value);
   }
 
-  async getCurrentHeaterCoolerState():Promise<CharacteristicValue> {
-
-    // When the unit is off (or status hasn't been fetched yet) report INACTIVE,
-    // otherwise an empty cache (mode defaults to 0) would be misread as Cool.
-    if (this.getDeviceInfoNumber(ClimateCommandType.Power) === 0) {
-      return this.platform.Characteristic.CurrentHeaterCoolerState.INACTIVE;
-    }
-
-    const currentTemperature = this.getDeviceInfoNumber(ClimateCommandType.CurrentTemperature);
-    const setTemperature = this.getDeviceInfoNumber(ClimateCommandType.TargetTemperature);
-    const currentMode = this.getDeviceInfoNumber(ClimateCommandType.Mode);
-
-
-    switch (currentMode) {
-      // Auto
-      case ClimateMode.Auto:
-        // Set target state and current state (based on current temperature)
-        this.services['Climate'].updateCharacteristic(
-          this.platform.Characteristic.TargetHeaterCoolerState,
-          this.platform.Characteristic.TargetHeaterCoolerState.AUTO,
-        );
-
-        if (currentTemperature < setTemperature) {
-          this.services['Climate']
-            .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState)
-            .updateValue(this.platform.Characteristic.CurrentHeaterCoolerState.HEATING);
-        } else if (currentTemperature > setTemperature) {
-          this.services['Climate']
-            .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState)
-            .updateValue(this.platform.Characteristic.CurrentHeaterCoolerState.COOLING);
-        } else {
-          this.services['Climate']
-            .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState)
-            .updateValue(this.platform.Characteristic.CurrentHeaterCoolerState.IDLE);
-        }
-        break;
-
-      // Heat
-      case ClimateMode.Heat:
-        this.services['Climate'].updateCharacteristic(
-          this.platform.Characteristic.TargetHeaterCoolerState,
-          this.platform.Characteristic.TargetHeaterCoolerState.HEAT,
-        );
-
-        if (currentTemperature < setTemperature) {
-          this.services['Climate']
-            .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState)
-            .updateValue(this.platform.Characteristic.CurrentHeaterCoolerState.HEATING);
-        } else {
-          this.services['Climate']
-            .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState)
-            .updateValue(this.platform.Characteristic.CurrentHeaterCoolerState.IDLE);
-        }
-        break;
-
-      // Cool
+  /** The unit's mode as HomeKit has it, where its dry and fan modes show as Auto. */
+  private targetHeaterCoolerState(): number {
+    const { TargetHeaterCoolerState } = this.platform.Characteristic;
+    switch (this.getDeviceInfoNumber(ClimateCommandType.Mode)) {
       case ClimateMode.Cool:
-        this.services['Climate'].updateCharacteristic(
-          this.platform.Characteristic.TargetHeaterCoolerState,
-          this.platform.Characteristic.TargetHeaterCoolerState.COOL,
-        );
-
-        if (currentTemperature > setTemperature) {
-          this.services['Climate']
-            .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState)
-            .updateValue(this.platform.Characteristic.CurrentHeaterCoolerState.COOLING);
-        } else {
-          this.services['Climate']
-            .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState)
-            .updateValue(this.platform.Characteristic.CurrentHeaterCoolerState.IDLE);
-        }
-        break;
-
-      // Dry (Dehumidifier)
-      case ClimateMode.Dry:
-        this.services['Climate']
-          .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState)
-          .updateValue(this.platform.Characteristic.CurrentHeaterCoolerState.IDLE);
-        this.services['Climate'].updateCharacteristic(
-          this.platform.Characteristic.TargetHeaterCoolerState,
-
-          this.platform.Characteristic.TargetHeaterCoolerState.AUTO,
-        );
-        break;
-
-      // Fan
-      case ClimateMode.FanOnly:
-        this.services['Climate']
-          .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState)
-          .updateValue(this.platform.Characteristic.CurrentHeaterCoolerState.IDLE);
-        this.services['Climate'].updateCharacteristic(
-          this.platform.Characteristic.TargetHeaterCoolerState,
-
-          this.platform.Characteristic.TargetHeaterCoolerState.AUTO,
-        );
-        break;
-
+        return TargetHeaterCoolerState.COOL;
+      case ClimateMode.Heat:
+        return TargetHeaterCoolerState.HEAT;
       default:
-        this.platform.log.error(
-          `Unknown TargetHeaterCoolerState state: '${this.accessory.displayName}' `
-          + `'${currentMode}'`);
-        break;
+        return TargetHeaterCoolerState.AUTO;
     }
-    return this.services['Climate']
-      .getCharacteristic(this.platform.Characteristic.CurrentHeaterCoolerState).value
-      ?? this.platform.Characteristic.CurrentHeaterCoolerState.INACTIVE;
+  }
 
+  /** What the unit is doing, derived from its mode, the room and the target temperature. */
+  private currentHeaterCoolerState(): number {
+    const { CurrentHeaterCoolerState } = this.platform.Characteristic;
+    if (this.getDeviceInfoNumber(BaseAccessory.PowerCommandType) === 0) {
+      return CurrentHeaterCoolerState.INACTIVE;
+    }
+
+    const mode = this.getDeviceInfoNumber(ClimateCommandType.Mode);
+    const room = this.getDeviceInfoNumber(ClimateCommandType.CurrentTemperature);
+    const target = this.getDeviceInfoNumber(ClimateCommandType.TargetTemperature);
+    if (room > target && (mode === ClimateMode.Cool || mode === ClimateMode.Auto)) {
+      return CurrentHeaterCoolerState.COOLING;
+    }
+    if (room < target && (mode === ClimateMode.Heat || mode === ClimateMode.Auto)) {
+      return CurrentHeaterCoolerState.HEATING;
+    }
+    return CurrentHeaterCoolerState.IDLE;
   }
 
   async setCoolingThresholdTemperature(value: CharacteristicValue) {

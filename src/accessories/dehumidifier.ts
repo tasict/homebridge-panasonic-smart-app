@@ -94,10 +94,9 @@ export default class DehumidifierAccessory extends BaseAccessory {
       accessory.context.device?.NickName || '除濕機',
     );
 
-    this.services['HumidifierDehumidifier']
-      .getCharacteristic(this.platform.Characteristic.Active)
-      .onSet(this.setActive.bind(this))
-      .onGet(this.getActive.bind(this));
+    this.onRead(this.services['HumidifierDehumidifier'], this.platform.Characteristic.Active,
+      () => this.getActive())
+      .onSet(this.setActive.bind(this));
 
     this.services['HumidifierDehumidifier']
       .getCharacteristic(this.platform.Characteristic.TargetHumidifierDehumidifierState)
@@ -113,44 +112,42 @@ export default class DehumidifierAccessory extends BaseAccessory {
         this.platform.Characteristic.TargetHumidifierDehumidifierState.DEHUMIDIFIER);
 
 
-    this.services['HumidifierDehumidifier']
-      .getCharacteristic(this.platform.Characteristic.CurrentHumidifierDehumidifierState)
+    this.onRead(this.services['HumidifierDehumidifier'],
+      this.platform.Characteristic.CurrentHumidifierDehumidifierState,
+      () => this.humidifierDehumidifierState())
       .setProps({ validValues: [
         this.platform.Characteristic.CurrentHumidifierDehumidifierState.INACTIVE,
         this.platform.Characteristic.CurrentHumidifierDehumidifierState.DEHUMIDIFYING,
         this.platform.Characteristic.CurrentHumidifierDehumidifierState.IDLE,
       ],
-      })
-      .onGet(this.getHumidifierDehumidifierState.bind(this));
+      });
 
-    this.services['HumidifierDehumidifier']
-      .getCharacteristic(this.platform.Characteristic.RelativeHumidityDehumidifierThreshold)
+    this.onRead(this.services['HumidifierDehumidifier'],
+      this.platform.Characteristic.RelativeHumidityDehumidifierThreshold,
+      () => this.targetHumidity())
       .setProps({
         minValue: 40,
         maxValue: 70,
         minStep: 1,
       })
-      .onSet(this.setRelativeHumidityDehumidifierThreshold.bind(this))
-      .onGet(this.getRelativeHumidityDehumidifierThreshold.bind(this));
+      .onSet(this.setRelativeHumidityDehumidifierThreshold.bind(this));
 
     // Speeds come from the model's CommandList; their enum order differs between models.
     this.useFanCommand([DehumidifierCommandType.FanMode], DehumidifierCommandType.FanMode);
 
-    this.services['HumidifierDehumidifier']
-      .getCharacteristic(this.platform.Characteristic.RotationSpeed)
+    this.onRead(this.services['HumidifierDehumidifier'],
+      this.platform.Characteristic.RotationSpeed, () => this.getRotationSpeed())
       .setProps({
         minValue: 0,
         maxValue: 100,
         minStep: 1,
       })
-      .onSet(this.setRotationSpeed.bind(this))
-      .onGet(this.getRotationSpeed.bind(this));
+      .onSet(this.setRotationSpeed.bind(this));
 
 
     //////////
-    this.services['HumidifierDehumidifier']
-      .getCharacteristic(this.platform.Characteristic.WaterLevel)
-      .onGet(this.getWaterLevel.bind(this));
+    this.onRead(this.services['HumidifierDehumidifier'], this.platform.Characteristic.WaterLevel,
+      () => this.waterLevel());
 
     //////////
     // Inverted on purpose: the device treats '0' as buzzer-on and '1' as muted.
@@ -188,10 +185,16 @@ export default class DehumidifierAccessory extends BaseAccessory {
   protected onDeviceStatusUpdate(deviceStatus: SmartAppDeviceInfo) {
     // Power -> Active is handled by BaseAccessory.
 
+    if (deviceStatus[DehumidifierCommandType.Power] !== undefined) {
+      this.services['HumidifierDehumidifier'].updateCharacteristic(
+        this.platform.Characteristic.CurrentHumidifierDehumidifierState,
+        this.humidifierDehumidifierState());
+    }
+
     if (deviceStatus[DehumidifierCommandType.TargetHumidity] !== undefined) {
       this.services['HumidifierDehumidifier'].updateCharacteristic(
         this.platform.Characteristic.RelativeHumidityDehumidifierThreshold,
-        this.getDeviceInfoNumber(DehumidifierCommandType.TargetHumidity) * 5 + 40);
+        this.targetHumidity());
     }
 
     if (deviceStatus[DehumidifierCommandType.Humidity] !== undefined) {
@@ -209,8 +212,7 @@ export default class DehumidifierAccessory extends BaseAccessory {
 
     if (deviceStatus[DehumidifierCommandType.TankStatus] !== undefined) {
       this.services['HumidifierDehumidifier'].updateCharacteristic(
-        this.platform.Characteristic.WaterLevel,
-        this.getDeviceInfoNumber(DehumidifierCommandType.TankStatus) === 1 ? 100 : 0);
+        this.platform.Characteristic.WaterLevel, this.waterLevel());
     }
 
     if(deviceStatus[DehumidifierCommandType.Buzzer] !== undefined) {
@@ -230,22 +232,22 @@ export default class DehumidifierAccessory extends BaseAccessory {
     }
   }
 
-  async getHumidifierDehumidifierState():Promise<CharacteristicValue> {
-
-    const power:number = this.getDeviceInfoNumber(DehumidifierCommandType.Power);
-    const humidity:number = this.getDeviceInfoNumber(DehumidifierCommandType.Humidity);
-    const targetHumidity:number
-      = (this.getDeviceInfoNumber(DehumidifierCommandType.TargetHumidity) * 5) + 40;
-
-    if(power === 0){
-      return this.platform.Characteristic.CurrentHumidifierDehumidifierState.INACTIVE;
+  private humidifierDehumidifierState(): number {
+    const { CurrentHumidifierDehumidifierState } = this.platform.Characteristic;
+    if (this.getDeviceInfoNumber(DehumidifierCommandType.Power) === 0) {
+      return CurrentHumidifierDehumidifierState.INACTIVE;
     }
+    return this.getDeviceInfoNumber(DehumidifierCommandType.Humidity) > this.targetHumidity()
+      ? CurrentHumidifierDehumidifierState.DEHUMIDIFYING
+      : CurrentHumidifierDehumidifierState.IDLE;
+  }
 
+  private targetHumidity(): number {
+    return this.getDeviceInfoNumber(DehumidifierCommandType.TargetHumidity) * 5 + 40;
+  }
 
-    return humidity > targetHumidity
-      ? this.platform.Characteristic.CurrentHumidifierDehumidifierState.DEHUMIDIFYING
-      : this.platform.Characteristic.CurrentHumidifierDehumidifierState.IDLE;
-
+  private waterLevel(): number {
+    return this.getDeviceInfoNumber(DehumidifierCommandType.TankStatus) === 1 ? 100 : 0;
   }
 
   async setRelativeHumidityDehumidifierThreshold(value: CharacteristicValue) {
@@ -254,34 +256,13 @@ export default class DehumidifierAccessory extends BaseAccessory {
       'Accessory: setRelativeHumidityDehumidifierThreshold() '
       + `for device '${this.accessory.displayName}' '${value}' `);
 
-    const threshold:number = (Math.round(Math.min(Math.max(+value, 40), 70) / 5) * 5) - 40;
+    // The unit numbers its steps: 0 is 40%, 1 is 45%, up to 6 for 70%.
+    const step = Math.round((Math.min(Math.max(+value, 40), 70) - 40) / 5);
 
-    this.sendCommandToDevice(DehumidifierCommandType.TargetHumidity, threshold.toString());
+    this.sendCommandToDevice(DehumidifierCommandType.TargetHumidity, step.toString());
 
     this.services['HumidifierDehumidifier']
       .getCharacteristic(this.platform.Characteristic.RelativeHumidityDehumidifierThreshold)
       .updateValue(value);
   }
-
-  async getRelativeHumidityDehumidifierThreshold():Promise<CharacteristicValue> {
-
-    const value:number
-      = Math.round((this.getDeviceInfoNumber(DehumidifierCommandType.TargetHumidity) * 5)) + 40;
-
-    this.platform.log.debug(
-      'Accessory: getRelativeHumidityDehumidifierThreshold() '
-      + `for device '${this.accessory.displayName}' - '${value}'`);
-
-
-    return value;
-
-  }
-
-  async getWaterLevel():Promise<CharacteristicValue> {
-
-    const value:number = this.getDeviceInfoNumber(DehumidifierCommandType.TankStatus);
-
-    return value === 1 ? 100 : 0;
-  }
-
 }

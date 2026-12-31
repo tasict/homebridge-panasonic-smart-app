@@ -1,4 +1,10 @@
-import { CharacteristicValue, PlatformAccessory, Service } from 'homebridge';
+import {
+  Characteristic,
+  CharacteristicValue,
+  PlatformAccessory,
+  Service,
+  WithUUID,
+} from 'homebridge';
 import PanasonicPlatform from '../platform';
 import DevicePoller, { DeviceSubscriber } from '../device-poller';
 import { PanasonicAccessoryContext, SmartAppDeviceInfo } from '../types';
@@ -10,6 +16,10 @@ import {
   percentToFanLevel,
   resolveFanCommand,
 } from './command-helpers';
+
+// Consecutive failed reads before the Home app shows a device as not
+// responding, so that a single hiccup of the cloud doesn't.
+const FAILURES_BEFORE_NOT_RESPONDING = 2;
 
 /**
  * Shared behaviour for all Panasonic HomeKit accessories: accessory
@@ -29,7 +39,7 @@ export default abstract class BaseAccessory implements DeviceSubscriber {
   protected services: Record<string, Service> = {};
 
   private readonly poller: DevicePoller;
-  private _markedNotResponding = false;
+  private _failedReads = 0;
   private _localInfoApplied = false;
 
   constructor(
@@ -94,7 +104,7 @@ export default abstract class BaseAccessory implements DeviceSubscriber {
   // Command types fetched by every status poll.
   abstract get statusCommandTypes(): string[];
 
-  // Service whose Active characteristic reflects the 'Not Responding' state.
+  // The accessory's main service, whose Active characteristic is the device's power.
   protected abstract get primaryService(): Service;
 
   // Applies a freshly fetched device status to the HomeKit characteristics.
@@ -114,30 +124,62 @@ export default abstract class BaseAccessory implements DeviceSubscriber {
     // details may only become available a poll or two after startup.
     this.applyLocalDeviceInformation();
 
-    // Reflect the power state on the primary service. Skipped when the
-    // response is missing the Power status - unless the accessory is
-    // currently marked Not Responding, where any real value must replace
-    // the error state or it would stick forever despite successful polls.
-    if (!this.reflectsPowerOnPrimaryService) {
-      // The subclass shows its state (and clears Not Responding) itself.
-      this._markedNotResponding = false;
-    } else if (deviceStatus[BaseAccessory.PowerCommandType] !== undefined
-      || this._markedNotResponding) {
+    this._failedReads = 0;
+
+    if (this.reflectsPowerOnPrimaryService
+      && deviceStatus[BaseAccessory.PowerCommandType] !== undefined) {
       this.primaryService.updateCharacteristic(
         this.platform.Characteristic.Active,
         this.getDeviceInfoNumber(BaseAccessory.PowerCommandType) === 1
           ? this.platform.Characteristic.Active.ACTIVE
           : this.platform.Characteristic.Active.INACTIVE);
-      this._markedNotResponding = false;
     }
 
     this.onDeviceStatusUpdate(deviceStatus);
   }
 
-  /** Marks the accessory 'Not Responding' (see DeviceSubscriber). */
-  onUnreachable(error: Error) {
-    this._markedNotResponding = true;
-    this.showNotResponding(error);
+  /** The device could not be read (see DeviceSubscriber and onRead). */
+  onUnreachable() {
+    this._failedReads++;
+  }
+
+  /**
+   * Answers HomeKit's reads of a characteristic: with `read`, which takes the
+   * value from the cached status, once there is one. Until then (Homebridge
+   * just started) it keeps the last known value, as a default would look like
+   * a change and trigger automations. A device that can't be read any more
+   * answers with an error, which the Home app shows as "No Response".
+   */
+  protected onRead(
+    service: Service,
+    type: WithUUID<new () => Characteristic>,
+    read: () => CharacteristicValue,
+  ): Characteristic {
+    const characteristic = service.getCharacteristic(type);
+    return characteristic.onGet(() => {
+      if (this._failedReads >= FAILURES_BEFORE_NOT_RESPONDING) {
+        const { HapStatusError, HAPStatus } = this.platform.api.hap;
+        throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+      }
+      return this.platform.smartApp.getCachedStatus(this.accessory.context.device) === undefined
+        ? characteristic.value ?? read()
+        : read();
+    });
+  }
+
+  /**
+   * Names one of the accessory's services. A name the user gave it in the Home
+   * app stays; it is only replaced while it is still the previous default.
+   */
+  protected nameService(service: Service, name: string) {
+    const { Name, ConfiguredName } = this.platform.Characteristic;
+    const previous = service.getCharacteristic(Name).value;
+    service.setCharacteristic(Name, name);
+    service.addOptionalCharacteristic(ConfiguredName);
+    const configured = service.getCharacteristic(ConfiguredName);
+    if (!configured.value || configured.value === previous) {
+      configured.updateValue(name);
+    }
   }
 
   /**
@@ -152,11 +194,6 @@ export default abstract class BaseAccessory implements DeviceSubscriber {
   /** Whether status polls may use the local (LAN) path when the module is reachable. */
   get readsStatusLocally(): boolean {
     return true;
-  }
-
-  /** Marks the accessory 'Not Responding' in the Home app. */
-  protected showNotResponding(error: Error) {
-    this.primaryService.updateCharacteristic(this.platform.Characteristic.Active, error);
   }
 
   protected getDeviceInfoNumber(commandType: string, defaultValue: number | undefined = 0): number {
@@ -192,7 +229,7 @@ export default abstract class BaseAccessory implements DeviceSubscriber {
     value: string,
     subDeviceId?: number,
   ): Promise<boolean> {
-    return this.poller.sendCommand(this, command, value, subDeviceId);
+    return this.poller.sendCommand(command, value, subDeviceId);
   }
 
   async setActive(value: CharacteristicValue) {
@@ -204,7 +241,7 @@ export default abstract class BaseAccessory implements DeviceSubscriber {
     this.primaryService.updateCharacteristic(this.platform.Characteristic.Active, value);
   }
 
-  async getActive(): Promise<CharacteristicValue> {
+  getActive(): CharacteristicValue {
 
     const value: number = this.getDeviceInfoNumber(BaseAccessory.PowerCommandType);
     return value === 1
@@ -264,15 +301,27 @@ export default abstract class BaseAccessory implements DeviceSubscriber {
       .getCharacteristic(this.platform.Characteristic.RotationSpeed).updateValue(percent));
   }
 
-  async getRotationSpeed(): Promise<CharacteristicValue> {
+  getRotationSpeed(): CharacteristicValue {
     return this.fanPercent();
+  }
+
+  /**
+   * The speed for an accessory that shows Auto by itself. What the automatic
+   * speed currently is isn't reported, so the last manual one stays: 0 would
+   * look as if the device were off.
+   */
+  protected manualRotationSpeed(): CharacteristicValue {
+    return this.isFanAuto()
+      ? this.primaryService.getCharacteristic(this.platform.Characteristic.RotationSpeed).value ?? 0
+      : this.fanPercent();
   }
 
   /**
    * Creates (or restores) one Switch per value of an enum command, named after
    * the value (e.g. each dehumidifier mode). Turning one on selects that value;
    * turning it off snaps the switches back to the current value, since a mode
-   * can only be switched to, not turned off. Subtypes are 'Mode_<value>'.
+   * can only be switched to, not turned off. HAP stores the requested value
+   * once the setter returns, so the snap comes after that. Subtypes are 'Mode_<value>'.
    */
   protected setupModeSwitches(commandType: string) {
     const command = this.platform.smartApp.getCommandList(
@@ -291,11 +340,10 @@ export default abstract class BaseAccessory implements DeviceSubscriber {
       const service = this.accessory.getServiceById(this.platform.Service.Switch, subtype)
         || this.accessory.addService(this.platform.Service.Switch, name, subtype);
 
-      service.setCharacteristic(this.platform.Characteristic.Name, name);
-      service.addOptionalCharacteristic(this.platform.Characteristic.ConfiguredName);
-      service.setCharacteristic(this.platform.Characteristic.ConfiguredName, name);
+      this.nameService(service, name);
 
-      service.getCharacteristic(this.platform.Characteristic.On)
+      this.onRead(service, this.platform.Characteristic.On,
+        () => this.getDeviceInfoNumber(commandType) === +value)
         .onSet((on: CharacteristicValue) => {
           this.platform.log.info(
             `Setting ${this.accessory.displayName} ${name} to ${on ? 'on' : 'off'}`);
@@ -304,10 +352,9 @@ export default abstract class BaseAccessory implements DeviceSubscriber {
             this.sendCommandToDevice(commandType, value);
             this.updateModeSwitches(commandType, +value);
           } else {
-            this.updateModeSwitches(commandType);
+            setImmediate(() => this.updateModeSwitches(commandType));
           }
-        })
-        .onGet(() => this.getDeviceInfoNumber(commandType) === +value);
+        });
 
       this.services[subtype] = service;
     }
@@ -342,8 +389,9 @@ export default abstract class BaseAccessory implements DeviceSubscriber {
     const service = this.accessory.getServiceById(this.platform.Service.Switch, commandType)
       || this.accessory.addService(this.platform.Service.Switch, name, commandType);
 
-    service.setCharacteristic(this.platform.Characteristic.Name, name);
-    service.getCharacteristic(this.platform.Characteristic.On)
+    this.nameService(service, name);
+    this.onRead(service, this.platform.Characteristic.On,
+      () => this.getDeviceInfoNumber(commandType) === +onValue)
       .onSet((value: CharacteristicValue) => {
         this.platform.log.debug(
           `Accessory: set '${name}' for device '${this.accessory.displayName}'`);
@@ -351,11 +399,7 @@ export default abstract class BaseAccessory implements DeviceSubscriber {
         this.sendCommandToDevice(commandType, value ? onValue : offValue);
 
         service.getCharacteristic(this.platform.Characteristic.On).updateValue(value);
-      })
-      .onGet(() => this.getDeviceInfoNumber(commandType) === +onValue);
-
-    service.addOptionalCharacteristic(this.platform.Characteristic.ConfiguredName);
-    service.setCharacteristic(this.platform.Characteristic.ConfiguredName, name);
+      });
 
     this.services[key] = service;
     return service;
