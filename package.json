@@ -1,7 +1,7 @@
 {
   "name": "homebridge-panasonic-smart-app",
   "displayName": "Homebridge Panasonic Smart App Platform",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Homebridge platform plugin for the air conditioners, dehumidifiers, air purifiers and more in the Panasonic Smart App (Taiwan), over HomeKit and Matter (Beta), with local LAN control.",
   "license": "Apache-2.0",
   "repository": {
