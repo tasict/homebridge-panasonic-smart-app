@@ -4,6 +4,17 @@ All notable changes to this project are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and the format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.2.0] - 2026-12-31
+
+### Added
+- **Matter support (Beta)**, with Homebridge 2.5.1 or later. Air conditioners, air purifiers, heat exchangers,
+  smart switches and washer/dryer sensors can be published over Matter as well as, or instead of,
+  HomeKit. Turn it on in the plugin settings, which show the pairing code and lead through the
+  move, and choose *HomeKit*, *Both* or *Matter* for each device. It is off by default.
+- The settings warn about devices that can't use Matter. Homebridge has no Matter type for
+  dehumidifiers yet, so they stay on HomeKit.
+- Config options `matterDevices` and `matterMigrationDevices`, managed by the settings screen.
+
 ## [2.1.2] - 2026-10-14
 
 ### Fixed
