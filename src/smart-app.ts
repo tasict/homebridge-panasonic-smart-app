@@ -22,6 +22,8 @@ import {
   SECONDS_BETWEEN_REQUEST,
   MAX_PENDING_POLL_REQUESTS,
   RATE_LIMIT_PAUSE_SECONDS,
+  RELOGIN_COOLDOWN_SECONDS,
+  RELOGIN_REFUSED_COOLDOWN_SECONDS,
   EXCEPTION_DEVICE_OFFLINE,
   EXCEPTION_DEVICE_NOT_RESPONDING,
   EXCEPTION_INVALID_REFRESH_TOKEN,
@@ -38,18 +40,30 @@ import {
 import {
   PanasonicRefreshTokenNotFound,
   TransientApiError,
+  isRefusal,
 } from './exceptions';
 
 import { TaiSeiaClient, TaiSeiaCommandRejected, statusKey } from './taiseia';
 import { ssdpSearch, scanForOpenPort, localSubnetHosts } from './local-discovery';
 import { TokenStore } from './token-store';
+import { describeRequestError, redact } from './redact';
 import { sameCode } from './accessories/command-helpers';
 
 interface QueuedRequest {
   config: AxiosRequestConfig;
+  // Whether it may be sent once more after signing in again.
+  retryOnExpiry: boolean;
   resolve: (response: AxiosResponse) => void;
   reject: (error: unknown) => void;
 }
+
+const stateMsgOf = (error: unknown) =>
+  ((error as AxiosError)?.response?.data as { StateMsg?: string } | undefined)?.StateMsg ?? '';
+
+/** Whether the server refused a request because of its token. */
+const isTokenExpired = (error: unknown) => (error as AxiosError)?.response?.status === 417
+  && [EXCEPTION_INVALID_REFRESH_TOKEN, EXCEPTION_TOKEN_EXPIRED, EXCEPTION_CPTOKEN_EXPIRED]
+    .includes(stateMsgOf(error));
 
 /**
  * This class exposes login, device status fetching, and device status update functions.
@@ -61,7 +75,7 @@ export default class SmartAppApi {
   private _devicesInfo: Record<string, SmartAppDeviceInfo>;
 
   private _commands: Record<string, SmartAppCommandList>;
-  private _loginRefreshInterval: NodeJS.Timeout | undefined;
+  private _tokenRefreshTimeout: NodeJS.Timeout | undefined;
 
   // Outbound requests are sent one at a time with a fixed gap between them
   // (SECONDS_BETWEEN_REQUEST) to avoid the API rate limit. User commands go
@@ -73,7 +87,8 @@ export default class SmartAppApi {
   private _pausedUntil = 0;
   private _lastRequestAt = 0;
   private _disposed = false;
-  private _isReloggingIn = false;
+  private _relogin: Promise<boolean> | undefined;
+  private _nextReloginAt = 0;
 
   // Local (LAN / TaiSEIA) communication. When a device is reachable locally,
   // reads and commands go over the LAN first and only fall back to the cloud
@@ -121,10 +136,7 @@ export default class SmartAppApi {
   dispose() {
     this._disposed = true;
 
-    if (this._loginRefreshInterval !== undefined) {
-      clearInterval(this._loginRefreshInterval);
-      this._loginRefreshInterval = undefined;
-    }
+    clearTimeout(this._tokenRefreshTimeout);
 
     if (this._localRediscoverInterval !== undefined) {
       clearInterval(this._localRediscoverInterval);
@@ -150,6 +162,7 @@ export default class SmartAppApi {
   private request(
     config: AxiosRequestConfig,
     priority = false,
+    retryOnExpiry = true,
   ): Promise<AxiosResponse> {
     if (this._disposed) {
       return Promise.reject(new TransientApiError('API client has been disposed.'));
@@ -162,7 +175,8 @@ export default class SmartAppApi {
     }
 
     return new Promise<AxiosResponse>((resolve, reject) => {
-      (priority ? this._commandQueue : this._pollQueue).push({ config, resolve, reject });
+      (priority ? this._commandQueue : this._pollQueue).push({
+        config, retryOnExpiry, resolve, reject });
       this.runQueue();
     });
   }
@@ -202,7 +216,8 @@ export default class SmartAppApi {
           continue;
         }
 
-        const item = this._commandQueue.shift() ?? this._pollQueue.shift();
+        const queue = this._commandQueue.length > 0 ? this._commandQueue : this._pollQueue;
+        const item = queue.shift();
         if (item === undefined) {
           break;
         }
@@ -222,6 +237,14 @@ export default class SmartAppApi {
           });
           item.resolve(response);
         } catch (error) {
+          // Sign in again and send it once more, so that a command isn't lost
+          // and no device looks unreachable just because the token ran out.
+          if (item.retryOnExpiry && isTokenExpired(error)
+            && await this.reloginIfNeeded() && !this._disposed) {
+            item.retryOnExpiry = false;
+            queue.unshift(item);
+            continue;
+          }
           item.reject(error);
         }
       }
@@ -231,22 +254,35 @@ export default class SmartAppApi {
   }
 
   /**
-   * Re-authenticates in the background when the server reports an expired token.
-   * Guarded so overlapping failures only trigger a single login attempt.
+   * Signs in again after the server reported an expired token; returns whether
+   * that worked. Overlapping failures share one login, and one that follows
+   * right after (the server refuses a fresh token too, or the password was
+   * changed) doesn't start another.
    */
-  private async reloginIfNeeded() {
-    if (this._isReloggingIn) {
-      return;
+  private async reloginIfNeeded(): Promise<boolean> {
+    if (this._relogin !== undefined) {
+      return this._relogin;
     }
-    this._isReloggingIn = true;
-    try {
-      await this.login();
+    if (this._disposed || Date.now() < this._nextReloginAt) {
+      return false;
+    }
+    this.log.info('Authentication token expired. Attempting to log in again.');
+    let cooldown = RELOGIN_COOLDOWN_SECONDS;
+    this._relogin = this.login().then(() => {
       this.log.info('Re-login successful after token expiry.');
-    } catch {
-      this.log.error('Re-login failed after token expiry. Will retry on the next request.');
-    } finally {
-      this._isReloggingIn = false;
-    }
+      return true;
+    }, (error) => {
+      if (isRefusal(error)) {
+        cooldown = RELOGIN_REFUSED_COOLDOWN_SECONDS;
+      }
+      this.log.error(`Re-login failed after token expiry. Will retry in ${cooldown} seconds `
+        + 'at the earliest.');
+      return false;
+    }).finally(() => {
+      this._nextReloginAt = Date.now() + cooldown * 1000;
+      this._relogin = undefined;
+    });
+    return this._relogin;
   }
 
   /**
@@ -268,7 +304,7 @@ export default class SmartAppApi {
       // reuse it directly and skip the RefreshToken1 round-trip. An unexpected
       // invalidation is still caught by the reactive re-login on the first 417.
       if (stored.savedAt > 0 && age >= 0 && age < STORED_TOKEN_MAX_REUSE_AGE) {
-        this.armTokenRefresh();
+        this.armTokenRefresh(age);
         this.log.info('Reusing the saved Smart App session '
           + `(${Math.round(age / (60 * 60 * 1000))}h old) - no credential login needed.`);
         return;
@@ -293,11 +329,6 @@ export default class SmartAppApi {
     await this.login();
   }
 
-  /**
-   * Validates and refreshes a token loaded from disk via RefreshToken1. Unlike
-   * refresh_token(), it does not run the reactive re-login on failure: it just
-   * throws so startSession() can fall back to a clean email/password login.
-   */
   /** Issues the RefreshToken1 request. Shared by refresh_token() (periodic /
    *  reactive) and refreshStoredToken() (startup), which differ only in how
    *  they handle success and failure. */
@@ -311,32 +342,35 @@ export default class SmartAppApi {
         'User-Agent': USER_AGENT,
         'cptoken': this._cp_token,
       },
-    }, true);
+    }, true, false);
   }
 
+  /** Takes over the tokens in a login or refresh response. */
+  private acceptTokens(data: { CPToken?: string; RefreshToken?: string } | undefined) {
+    if (!data?.CPToken || !data.RefreshToken) {
+      throw new Error('The server returned no token.');
+    }
+    this._cp_token = data.CPToken;
+    this._refresh_token = data.RefreshToken;
+    this.persistToken();
+  }
+
+  /**
+   * Validates and refreshes a token loaded from disk via RefreshToken1. Unlike
+   * refresh_token(), it does not run the reactive re-login on failure: it just
+   * throws so startSession() can fall back to a clean email/password login.
+   */
   private async refreshStoredToken(): Promise<void> {
     if (!this._refresh_token) {
       throw new PanasonicRefreshTokenNotFound();
     }
 
-    const response = await this.postRefreshToken();
-
-    this._refresh_token = response.data['RefreshToken'];
-    this._cp_token = response.data['CPToken'];
-
-    if (!this._cp_token || !this._refresh_token) {
-      throw new Error('RefreshToken1 returned an empty token.');
-    }
-
-    this.persistToken();
+    this.acceptTokens((await this.postRefreshToken()).data);
     this.armTokenRefresh();
   }
 
   /** Writes the current token to disk so a restart can reuse it. */
   private persistToken(): void {
-    if (!this._cp_token || !this._refresh_token) {
-      return;
-    }
     this._tokenStore.save({
       email: this.config.email,
       cpToken: this._cp_token,
@@ -346,24 +380,23 @@ export default class SmartAppApi {
   }
 
   /**
-   * (Re)arms the periodic token refresh. Shared by login() and the restored
-   * session path so a token seeded from disk is still refreshed on schedule.
-   * The rejection must be caught inside the interval callback: an unhandled
-   * rejection there would crash the whole Homebridge process.
+   * (Re)arms the periodic token refresh, for a token that is `age` ms old.
+   * Shared by login() and the restored session path so a token seeded from
+   * disk is still refreshed on schedule. The rejection must be caught inside
+   * the callback: an unhandled one would crash the whole Homebridge process.
    */
-  private armTokenRefresh(): void {
+  private armTokenRefresh(age = 0): void {
+    clearTimeout(this._tokenRefreshTimeout);
     if (this._disposed) {
       return;
     }
-    if (this._loginRefreshInterval !== undefined) {
-      clearInterval(this._loginRefreshInterval);
-    }
-    this._loginRefreshInterval = setInterval(() => {
+    this._tokenRefreshTimeout = setTimeout(() => {
       this.refresh_token().catch(() => {
         this.log.error('Periodic token refresh failed. '
           + 'Will re-login when the server reports an expired token.');
       });
-    }, LOGIN_TOKEN_REFRESH_INTERVAL);
+      this.armTokenRefresh();
+    }, LOGIN_TOKEN_REFRESH_INTERVAL - age);
   }
 
   /**
@@ -386,9 +419,7 @@ export default class SmartAppApi {
       throw new TransientApiError('API client has been disposed.');
     }
 
-    if(this._loginRefreshInterval !== undefined){
-      clearInterval(this._loginRefreshInterval);
-    }
+    clearTimeout(this._tokenRefreshTimeout);
 
     return axios.request({
       method: 'post',
@@ -404,21 +435,9 @@ export default class SmartAppApi {
       },
     })
       .then((response) => {
+        // Also saves the token, so the next restart can reuse it.
+        this.acceptTokens(response.data);
         this.log.debug('Smart App - login(): Success');
-        this.log.debug(response.data);
-
-        this._refresh_token = response.data['RefreshToken'];
-        this._cp_token = response.data['CPToken'];
-
-        // Persist the fresh token so the next restart can reuse it.
-        this.persistToken();
-
-        // A login resolving after dispose() (e.g. a 417-triggered re-login
-        // racing Homebridge shutdown) must not re-arm the refresh interval:
-        // nothing would ever clear it again.
-        if (this._disposed) {
-          return;
-        }
 
         // Refresh the token periodically (also re-arms after a re-login).
         this.armTokenRefresh();
@@ -430,14 +449,14 @@ export default class SmartAppApi {
             + `Pausing all requests for ${RATE_LIMIT_PAUSE_SECONDS} seconds.`);
         }
         this.log.error(`Smart App - login(): Error - ${error.message}`);
-        this.log.debug(JSON.stringify(error, null, 2));
+        this.log.debug(describeRequestError(error));
         throw error;
       });
   }
 
   async refresh_token() {
 
-    this.log.debug('Attemping to refresh token:' + this._refresh_token);
+    this.log.debug('Smart App: refresh_token()');
 
     if (!this._refresh_token) {
       throw new PanasonicRefreshTokenNotFound();
@@ -446,14 +465,8 @@ export default class SmartAppApi {
     return this.postRefreshToken()
       .then((response) => {
 
+        this.acceptTokens(response.data);
         this.log.debug('Smart App - refresh_token(): Success');
-        this.log.debug(JSON.stringify(response.data));
-
-        this._refresh_token = response.data['RefreshToken'];
-        this._cp_token = response.data['CPToken'];
-
-        // Persist the refreshed token (with a new acquisition time).
-        this.persistToken();
       })
       .catch((error: AxiosError) => {
         this.log.debug('Smart App - refresh_token(): Error');
@@ -465,8 +478,6 @@ export default class SmartAppApi {
 
   async fetchDevices(): Promise<SmartAppDevice[]> {
     this.log.debug('Smart App: fetchDevices()');
-
-    this._devices = [];
 
     if (!this._cp_token) {
       return Promise.reject(new Error('No auth token available (login probably failed). '
@@ -486,26 +497,24 @@ export default class SmartAppApi {
       .then((response) => {
 
         this.log.debug('Smart App - fetchDevices(): Success');
-        this.log.debug(JSON.stringify(response.data));
-
-        for (const device of response.data.GwList) {
-          this.log.debug(device.GWID);
-          this._devices.push(device);
+        if (this.log.debugMode) {
+          this.log.debug(redact(response.data));
         }
 
-        for (const command of response.data.CommandList) {
-          this.log.debug(command.ModelType);
+        const devices: SmartAppDevice[] = [...response.data.GwList];
+        for (const command of response.data.CommandList ?? []) {
           this._commands[command.ModelType] = command;
         }
 
-        if (this._devices.length === 0) {
+        if (devices.length === 0) {
           this.log.info('No devices found. '
             + 'Check whether you have added at least one device to your Smart App account.');
+        } else {
+          // The local discovery keeps looking for these: a failed or empty
+          // fetch must not make it forget them.
+          this._devices = devices;
         }
-
-
-
-        return this._devices;
+        return devices;
       })
       .catch((error: AxiosError) => {
         this.log.debug('Smart App - fetchDevices(): Error');
@@ -796,18 +805,18 @@ export default class SmartAppApi {
       data: [commands],
     })
       .then((response) => {
-
-        this._devicesInfo[device.GWID] = {};
-
         this.log.debug(`Smart App - fetchDeviceInfo() for '${device.NickName}': Success`);
-        this.log.debug(JSON.stringify(response.data));
-
-
-        for (const info of response.data['devices'][0]['Info']) {
-          this._devicesInfo[device.GWID][info['CommandType']] = info['status'];
+        if (this.log.debugMode) {
+          this.log.debug(redact(response.data));
         }
 
-        return this._devicesInfo[device.GWID];
+        // Replaces the last known status only once the response is read.
+        const status: SmartAppDeviceInfo = {};
+        for (const info of response.data['devices'][0]['Info']) {
+          status[info['CommandType']] = info['status'];
+        }
+        this._devicesInfo[device.GWID] = status;
+        return status;
       })
       .catch((error: AxiosError) => {
 
@@ -880,7 +889,7 @@ export default class SmartAppApi {
     }, true)
       .then((response) => {
         this.log.debug('Smart App - doCommand(): Success');
-        this.log.debug(response.data);
+        this.log.debug(redact(response.data));
         // A sub-device's state isn't cached under its own key; its accessory
         // updates the cache itself.
         if (subDeviceId === undefined) {
@@ -969,8 +978,7 @@ export default class SmartAppApi {
 
     if (status === 417) {
 
-      const data = error.response?.data as { StateMsg?: string } | undefined;
-      const stateMsg = data?.StateMsg ?? '';
+      const stateMsg = stateMsgOf(error);
 
       if (stateMsg === EXCEPTION_DEVICE_OFFLINE || stateMsg === EXCEPTION_DEVICE_NOT_RESPONDING) {
 
@@ -978,16 +986,11 @@ export default class SmartAppApi {
 
         this.log.info(`${deviceName} is offline or not responding. Please check the device.`);
 
-      } else if (
-        stateMsg === EXCEPTION_INVALID_REFRESH_TOKEN
-        || stateMsg === EXCEPTION_TOKEN_EXPIRED
-        || stateMsg === EXCEPTION_CPTOKEN_EXPIRED
-      ) {
-        this.log.info('Authentication token expired. Attempting to log in again.');
-        this.reloginIfNeeded();
       } else {
-        this.log.debug(error.request);
-        this.log.debug(error.message);
+        this.log.debug(describeRequestError(error));
+        if (isTokenExpired(error)) {
+          this.reloginIfNeeded();
+        }
       }
 
     } else if (status === 429) {
@@ -996,8 +999,7 @@ export default class SmartAppApi {
       this.log.error('Reached API rate limit. '
         + `Pausing all requests for ${RATE_LIMIT_PAUSE_SECONDS} seconds.`);
     } else {
-      this.log.debug(error.request);
-      this.log.debug(error.message);
+      this.log.debug(describeRequestError(error));
     }
 
   }

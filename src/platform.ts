@@ -26,6 +26,7 @@ import DevicePoller from './device-poller';
 
 import PanasonicPlatformLogger from './logger';
 import { PanasonicAccessoryContext, PanasonicPlatformConfig, SmartAppDevice } from './types';
+import { isRefusal } from './exceptions';
 import {
   DISCOVERY_RETRY_DELAY,
   LOGIN_RETRY_DELAY,
@@ -77,6 +78,7 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
   // Pending login or device-discovery retry (they never overlap).
   private _retryTimeout: NodeJS.Timeout | undefined;
   private noOfFailedLoginAttempts = 0;
+  private isShutDown = false;
 
   public readonly smartApp: SmartAppApi;
   public readonly log: PanasonicPlatformLogger;
@@ -121,9 +123,8 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
 
     // Stop all timers on shutdown so we don't leak intervals or keep hitting the API.
     this.api.on(APIEvent.SHUTDOWN, () => {
-      if (this._retryTimeout) {
-        clearTimeout(this._retryTimeout);
-      }
+      this.isShutDown = true;
+      clearTimeout(this._retryTimeout);
       this.smartApp.dispose();
       this.handlers.forEach(handler => handler.dispose());
       this.handlers.clear();
@@ -157,9 +158,22 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
         this.noOfFailedLoginAttempts = 0;
         this.discoverDevices();
       })
-      .catch(() => {
+      .catch((error) => {
+        if (this.isShutDown) {
+          return;
+        }
         this.log.error('Could not establish a Smart App session. '
           + 'Skipping device discovery.');
+
+        // Only a refused login counts: during an outage (e.g. the router is
+        // still starting after a power cut) it is retried until it works.
+        if (!isRefusal(error)) {
+          this.log.error('The Smart App server can\'t be reached or is having issues. '
+            + `Trying again in ${LOGIN_RETRY_DELAY / 1000} seconds.`);
+          this._retryTimeout = setTimeout(
+            this.loginAndDiscoverDevices.bind(this), LOGIN_RETRY_DELAY);
+          return;
+        }
         this.noOfFailedLoginAttempts++;
 
         if (this.noOfFailedLoginAttempts < MAX_NO_OF_FAILED_LOGIN_ATTEMPTS) {
@@ -294,6 +308,9 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
     try {
       smartAppDevices = await this.smartApp.fetchDevices();
     } catch (error) {
+      if (this.isShutDown) {
+        return;
+      }
       // Without the device list the cached accessories get no handlers, so
       // HomeKit can't control them - keep retrying instead of waiting for a
       // restart. An expired token has already triggered a re-login by now.
@@ -454,8 +471,18 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
     return this.accessories.find(accessory => accessory.UUID === uuid);
   }
 
-  /** Registers the device's HomeKit accessory, or restores it from the cache. */
+  /** Publishes a device over HomeKit; one that fails must not keep the others from starting. */
   private publishToHomeKit(device: SmartAppDevice) {
+    try {
+      this.setUpHomeKitAccessory(device);
+    } catch (error) {
+      this.log.error(`Could not set up '${device.NickName}' (${device.GWID}) `
+        + `for HomeKit: ${error}`);
+    }
+  }
+
+  /** Registers the device's HomeKit accessory, or restores it from the cache. */
+  private setUpHomeKitAccessory(device: SmartAppDevice) {
     // Generate a unique id for the accessory.
     // This should be generated from something globally unique,
     // but constant, for example, the device serial number or MAC address
@@ -482,7 +509,7 @@ export default class PanasonicPlatform implements DynamicPlatformPlugin {
       this.log.info(`Adding accessory '${device.NickName}' (${device.GWID}).`);
       // The accessory does not yet exist, so we need to create it
       const accessory = new this.api.platformAccessory<PanasonicAccessoryContext>(
-        device.NickName, uuid);
+        device.NickName || device.Model || device.GWID, uuid);
 
       // Store a copy of the device object in the `accessory.context` property,
       // which can be used to store any data about the accessory you may need.

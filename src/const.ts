@@ -12,6 +12,12 @@ export const MAX_PENDING_POLL_REQUESTS = 32;
 // How long to pause the request queue after an HTTP 429 (rate limit).
 export const RATE_LIMIT_PAUSE_SECONDS = 60;
 
+// Shortest gap between two logins triggered by an expired token, and the gap
+// after the server refused one (the password was changed), so that the polls
+// don't get the account locked.
+export const RELOGIN_COOLDOWN_SECONDS = 60;
+export const RELOGIN_REFUSED_COOLDOWN_SECONDS = 600;
+
 export const EXCEPTION_DEVICE_OFFLINE = 'deviceOffline';
 export const EXCEPTION_DEVICE_NOT_RESPONDING = 'deviceNoResponse';
 export const EXCEPTION_TOKEN_EXPIRED = '無法依據您的CPToken,auth取得相關資料';
