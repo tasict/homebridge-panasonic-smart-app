@@ -112,10 +112,21 @@ const labelOf = (command, value) => {
   return param ? String(param[0]) : undefined;
 };
 
+// What to tell the user about a failed request, unless the server refused it.
+function outageMessage(status) {
+  if (status === 429) {
+    return 'The Panasonic server is rate limiting right now. Please wait a minute and try again.';
+  }
+  return status === undefined || status >= 500
+    ? 'The Panasonic server can’t be reached. Please check the internet connection of your Homebridge and try again.'
+    : undefined;
+}
+
 class PanasonicUiServer extends HomebridgePluginUiServer {
   constructor() {
     super();
     this._cpToken = '';
+    this._email = undefined;
     this._devices = [];
     this._commands = {};
 
@@ -176,10 +187,11 @@ class PanasonicUiServer extends HomebridgePluginUiServer {
     } catch (error) {
       const status = error.response && error.response.status;
       throw new RequestError(
-        status === 429
-          ? 'The Panasonic server is rate limiting right now. Please wait a minute and try again.'
-          : 'Login failed. Please check your email and password.',
+        outageMessage(status) || 'Login failed. Please check your email and password.',
         { status: status || 500 });
+    }
+    if (!response.data || !response.data.CPToken) {
+      throw new RequestError('Login failed. Please check your email and password.', { status: 401 });
     }
     this._cpToken = response.data.CPToken;
     this.saveToken(email, response.data);
@@ -214,8 +226,8 @@ class PanasonicUiServer extends HomebridgePluginUiServer {
     const password = payload && payload.password;
 
     // Prefer a token already cached this session, then the one the running
-    // plugin saved to disk (only if it belongs to the same account).
-    let cpToken = this._cpToken;
+    // plugin saved to disk (only if they belong to the same account).
+    let cpToken = this._email === email ? this._cpToken : '';
     if (!cpToken) {
       const stored = this.loadStoredToken();
       if (stored && (!email || stored.email === email)) {
@@ -229,13 +241,26 @@ class PanasonicUiServer extends HomebridgePluginUiServer {
         throw new Error('no-token');
       }
       list = await this.fetchDeviceList(cpToken);
-    } catch {
+    } catch (error) {
+      const status = error.response && error.response.status;
+      const outage = cpToken && outageMessage(status);
+      if (outage) {
+        throw new RequestError(outage, { status: status || 500 });
+      }
       // Missing or expired token: log in with the configured credentials.
       cpToken = await this.login(email, password);
-      list = await this.fetchDeviceList(cpToken);
+      try {
+        list = await this.fetchDeviceList(cpToken);
+      } catch (failure) {
+        const code = failure.response && failure.response.status;
+        throw new RequestError(
+          outageMessage(code) || 'The Panasonic server didn’t return your devices. Please try again later.',
+          { status: code || 500 });
+      }
     }
 
     this._cpToken = cpToken;
+    this._email = email;
     this._devices = list;
 
     return list.map(device => ({

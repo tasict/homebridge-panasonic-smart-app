@@ -837,7 +837,7 @@
         // Fill in live status in the background (paced server-side).
         homebridge.request('/statuses')
           .then((statuses) => applyStatuses(statuses))
-          .catch(() => { /* status is best-effort */ });
+          .catch(() => applyStatuses(Object.fromEntries(devices.map((d) => [d.gwid, null]))));
       } catch (e) {
         grid.innerHTML = '';
         lastDevices = [];
